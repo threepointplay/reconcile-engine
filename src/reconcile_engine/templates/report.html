@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reconciliation report</title>
+  <style>
+    :root { color-scheme: light; --ink: #14252c; --muted: #4c6068; --line: #d6e0e2; --accent: #066458; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f8f8; color: var(--ink); font: 0.94rem/1.55 system-ui, sans-serif; }
+    main { max-width: 78rem; margin: auto; padding: clamp(1rem, 4vw, 3.5rem); }
+    h1, h2, p, dl { margin: 0; }
+    h1 { font-size: clamp(2rem, 5vw, 3.15rem); letter-spacing: -.045em; line-height: 1.1; }
+    h2 { font-size: 1.23rem; letter-spacing: -.02em; }
+    a { color: var(--accent); text-underline-offset: .17em; }
+    header p, section p { margin-top: .55rem; color: var(--muted); }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: 1.2rem; }
+    section { margin-top: 1.25rem; padding: clamp(.8rem, 2vw, 1.4rem); border: 1px solid var(--line);
+      border-radius: .65rem; background: #fff; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .7rem;
+      margin-top: 1.3rem; }
+    .metrics div { padding: .65rem .85rem; border: 1px solid var(--line); border-top: 3px solid #36867a;
+      border-radius: .4rem; background: #fff; }
+    .metrics dt { color: var(--muted); }
+    .metrics dd { margin: 0; font-size: 1.55rem; font-weight: 650; }
+    .scroll { overflow-x: auto; margin-top: .75rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+    th, td { padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: .82rem; background: #edf4f3; color: #28444a; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; white-space: nowrap; }
+    .source { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+    .tag { white-space: nowrap; }
+    @media print { body { background: #fff; } main { padding: 0; } section { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Reconciliation report</h1>
+    <p>Integrity checks passed. Imported {{ summary.invoice_count }} invoice rows and
+      {{ summary.payment_count }} payment rows.</p>
+    <nav aria-label="CSV downloads">
+      <a href="summary.csv">Summary</a>
+      <a href="control_totals.csv">Control totals</a>
+      <a href="invoice_status.csv">Invoice status</a>
+      <a href="matches.csv">Matches</a>
+      <a href="exceptions.csv">Exceptions</a>
+      <a href="review_candidates.csv">Review candidates</a>
+    </nav>
+  </header>
+  <dl class="metrics">
+    <div><dt>Fully settled invoices</dt><dd>{{ summary.fully_settled_invoices }}</dd></div>
+    <div><dt>Partial invoices</dt><dd>{{ summary.partially_settled_invoices }}</dd></div>
+    <div><dt>Overpaid groups</dt><dd>{{ summary.overpaid_invoice_groups }}</dd></div>
+    <div><dt>Unmatched invoices</dt><dd>{{ summary.unmatched_invoices }}</dd></div>
+    <div><dt>Unresolved payments</dt><dd>{{ summary.unresolved_payments }}</dd></div>
+    <div><dt>Confirmed payments</dt><dd>{{ summary.confirmed_payments }}</dd></div>
+  </dl>
+  <section aria-labelledby="controls">
+    <h2 id="controls">Financial control totals</h2>
+    <p>Amounts are in the displayed currency. Raw totals cover quantifiable source amounts,
+      including rejected rows. Rows outside the monetary basis remain visible in the exceptions.</p>
+    <div class="scroll"><table aria-labelledby="controls">
+      <thead><tr><th scope="col">Records</th><th scope="col">Currency</th>
+        <th scope="col" class="num">Raw</th><th scope="col" class="num">Accepted</th>
+        <th scope="col" class="num">Invalid</th><th scope="col" class="num">Duplicate</th>
+        <th scope="col" class="num">Confirmed</th><th scope="col" class="num">Unresolved</th>
+        <th scope="col" class="num">Unquantified rows</th></tr></thead>
+      <tbody>
+      {% for row in controls %}
+        <tr><td>{{ row.record_kind | title }}</td><td>{{ row.currency or "Blank" }}</td>
+          {% for key in ["raw_minor", "accepted_minor", "invalid_minor", "duplicate_minor",
+                         "confirmed_minor", "unresolved_minor"] %}
+          <td class="num">{{ (row[key] if row.currency in ["CAD", "USD"] else none) | money }}</td>
+          {% endfor %}
+          <td class="num">{{ row.raw_unquantified_records }}</td></tr>
+      {% else %}
+        <tr><td colspan="9">No imported records.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section aria-labelledby="invoices">
+    <h2 id="invoices">Invoice status sample</h2>
+    <div class="scroll"><table aria-labelledby="invoices">
+      <thead><tr><th scope="col">Invoice</th><th scope="col">Status</th><th scope="col">Currency</th>
+        <th scope="col" class="num">Invoice total</th><th scope="col" class="num">Linked</th>
+        <th scope="col" class="num">Confirmed</th><th scope="col" class="num">Outstanding</th>
+        <th scope="col" class="num">Overpayment</th><th scope="col">Source</th></tr></thead>
+      <tbody>
+      {% for row in invoices %}
+        <tr><td>{{ row.invoice_id }}</td><td>{{ row.status | title }}</td><td>{{ row.currency }}</td>
+          {% for key in ["invoice_minor", "linked_payment_minor", "confirmed_payment_minor",
+                         "outstanding_minor", "overpayment_minor"] %}
+          <td class="num">{{ row[key] | money }}</td>
+          {% endfor %}
+          <td class="source">{{ row.source_file }} · line {{ row.source_row }}</td></tr>
+      {% else %}
+        <tr><td colspan="9">No accepted invoices.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section aria-labelledby="matches">
+    <h2 id="matches">Confirmed payment sample</h2>
+    <div class="scroll"><table aria-labelledby="matches">
+      <thead><tr><th scope="col">Payment</th><th scope="col">Invoice</th><th scope="col">Rule</th>
+        <th scope="col" class="num">Amount</th><th scope="col">Payment source</th></tr></thead>
+      <tbody>
+      {% for row in matches %}
+        <tr><td>{{ row.payment_id }}</td><td>{{ row.invoice_id }}</td>
+          <td>{{ row.matching_rule | replace("_", " ") | capitalize }}</td>
+          <td class="num">{{ row.currency }} {{ row.confirmed_payment_minor | money }}</td>
+          <td class="source">{{ row.payment_source_file }} · line {{ row.payment_source_row }}</td></tr>
+      {% else %}
+        <tr><td colspan="5">No confirmed payment links.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section aria-labelledby="categories">
+    <h2 id="categories">Exception categories</h2>
+    <p>{{ summary.unmatched_payments }} unmatched payments, {{ summary.ambiguous_records }} ambiguity records,
+      {{ summary.invalid_records }} invalid rows, and {{ summary.duplicate_records }} duplicate rows.</p>
+    {% if categories %}
+    <div class="scroll"><table aria-labelledby="categories">
+      <thead><tr><th scope="col">Category</th><th scope="col" class="num">Records</th></tr></thead>
+      <tbody>
+      {% for category, count in categories %}
+        <tr><td>{{ category | replace("_", " ") | capitalize }}</td><td class="num">{{ count }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </section>
+  {% if exceptions %}
+  <section aria-labelledby="exceptions">
+    <h2 id="exceptions">Exception sample</h2>
+    <div class="scroll"><table aria-labelledby="exceptions">
+      <thead><tr><th scope="col">Record</th><th scope="col">Category</th>
+        <th scope="col">Explanation</th><th scope="col">Source</th></tr></thead>
+      <tbody>
+      {% for row in exceptions %}
+        <tr><td>{{ row.record_id or "Blank ID" }}</td>
+          <td>{{ row.category | replace("_", " ") | capitalize }}</td>
+          <td>{{ row.explanation }}</td>
+          <td class="source">{{ row.source_file }} · line {{ row.source_row }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  {% endif %}
+</main>
+</body>
+</html>
