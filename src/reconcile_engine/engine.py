@@ -17,7 +17,7 @@ def reconcile(
     settings: Settings = DEFAULT_SETTINGS,
 ) -> ReconciliationResult:
     """Return stable, audited output tables from two validated source batches."""
-    with duckdb.connect(config={"threads": 1}) as db:
+    with duckdb.connect(config={"threads": "1"}) as db:
         _stage(db, invoices + payments)
         db.execute("CREATE TEMP TABLE settlements AS " + _sql("settlements"))
         db.execute(_sql("outcomes"))
@@ -49,7 +49,7 @@ def reconcile(
 
 def explain_settlements(invoices: tuple[SourceRow, ...], payments: tuple[SourceRow, ...]) -> str:
     """Profile the same settlement SQL used in a reconciliation run."""
-    with duckdb.connect(config={"threads": 1}) as db:
+    with duckdb.connect(config={"threads": "1"}) as db:
         _stage(db, invoices + payments)
         return "\n".join(
             plan for _, plan in db.execute("EXPLAIN ANALYZE " + _sql("settlements")).fetchall()
