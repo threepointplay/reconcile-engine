@@ -47,6 +47,9 @@
       <a href="matches.csv">Matches</a>
       <a href="exceptions.csv">Exceptions</a>
       <a href="review_candidates.csv">Review candidates</a>
+      {% if ai_categories is not none %}
+      <a href="ai_review.csv">AI exception review</a>
+      {% endif %}
     </nav>
   </header>
   <dl class="metrics">
@@ -149,6 +152,37 @@
       {% endfor %}
       </tbody>
     </table></div>
+  </section>
+  {% endif %}
+  {% if ai_categories is not none %}
+  <section aria-labelledby="ai-review">
+    <h2 id="ai-review">AI exception review</h2>
+    <p>Advisory recommendations for missing-reference payments. Use the source records to verify
+      any suggested invoice before acting on it.</p>
+    <p>{{ ai_categories["recommended"] }} payments with recommendations,
+      {{ ai_categories["abstained"] }} abstained, {{ ai_categories["unavailable"] }} unavailable,
+      and {{ ai_categories["skipped"] }} skipped.</p>
+    {% if ai_reviews %}
+    <div class="scroll"><table aria-labelledby="ai-review">
+      <thead><tr><th scope="col">Payment source</th><th scope="col">Status</th>
+        <th scope="col">Ranked invoice</th><th scope="col">Evidence and discrepancies</th></tr></thead>
+      <tbody>
+      {% for row in ai_reviews %}
+        <tr><td>{{ row.payment_id }}<br><span class="source">{{ row.payment_source_file }} ·
+          line {{ row.payment_source_row }}</span></td>
+          <td>{{ row.status | capitalize }}</td>
+          <td>{% if row.rank %}{{ row.rank }}. {{ row.invoice_id }}
+            <br><span class="source">{{ row.invoice_source_file }} ·
+            line {{ row.invoice_source_row }}</span>{% endif %}</td>
+          <td>{{ row.explanation }}{% for pair in row.evidence | review_evidence %}
+            <br>Payment {{ pair.payment_field | replace("_", " ") }} “{{ pair.payment_quote }}”
+            · invoice {{ pair.invoice_field | replace("_", " ") }} “{{ pair.invoice_quote }}”
+            {% endfor %}
+            {% if row.discrepancies %}<br>{{ row.discrepancies }}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
   </section>
   {% endif %}
 </main>
