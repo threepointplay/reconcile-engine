@@ -1,4 +1,5 @@
 import csv
+import re
 from pathlib import Path
 
 import pytest
@@ -94,7 +95,8 @@ def test_review_window_option_and_help(tmp_path: Path) -> None:
     assert len(_records(output / "matches.csv")) == 5
     help_run = runner.invoke(app, ["run", "--help"])
     assert help_run.exit_code == 0
-    assert "review-window-days" in help_run.output
+    normalized_help = re.sub(r"\s+|\x1b\[[0-?]*[ -/]*[@-~]", "", help_run.output)
+    assert "--review-window-days" in normalized_help
     invalid_option = runner.invoke(app, [*_args(output), "--review-window-days", "-1"])
     assert invalid_option.exit_code == 2
 
