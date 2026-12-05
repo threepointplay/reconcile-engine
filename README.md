@@ -2,11 +2,11 @@
 
 **Financial reconciliation with deterministic controls and LLM-assisted exception review.**
 
-Reconcile Engine connects invoice and payment exports using Python and DuckDB SQL. It confirms evidence-backed payment links, calculates partial and split settlements, detects exceptions, and accounts for every accepted payment cent. An optional LLM review layer ranks ambiguous missing-reference candidates using semantic evidence, without changing confirmed settlements or financial records.
+Reconcile Engine connects invoice and payment exports using Python and DuckDB SQL. It confirms evidence-backed payment links, calculates partial and split settlements, detects exceptions, and accounts for every accepted payment cent. An LLM review layer ranks ambiguous missing-reference candidates using semantic evidence, without changing confirmed settlements or financial records.
 
 **Design principle: AI recommends; deterministic financial rules decide.**
 
-**Python 3.12+ · DuckDB SQL · Llama 3 / Ollama · Chat Completions API · Typer CLI · Jinja2 · pytest · Ruff · mypy · GitHub Actions**
+**Python 3.12+ · DuckDB SQL · Llama 3 / Ollama · Chat Completions API · Typer CLI · Jinja2 · pytest · Ruff · mypy**
 
 ## Project highlights
 
