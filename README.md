@@ -1,14 +1,58 @@
 # Reconcile Engine
 
-**From disconnected payment exports to reconciled, auditable records.**
+**Financial reconciliation with deterministic controls and LLM-assisted exception review.**
 
-Invoices say what customers owe. Payment exports say what arrived. **Reconcile Engine** connects the two using a rules-driven Python and DuckDB pipeline: it confirms defensible matches, calculates partial and split settlements, flags anything ambiguous, and accounts for every accepted payment cent.
+Reconcile Engine connects invoice and payment exports using Python and DuckDB SQL. It confirms evidence-backed payment links, calculates partial and split settlements, detects exceptions, and accounts for every accepted payment cent. An optional LLM review layer ranks ambiguous missing-reference candidates using semantic evidence, without changing confirmed settlements or financial records.
 
-Unlike a fuzzy matcher, it **doesn't silently guess** where money belongs. Uncertain transactions stay unresolved, with review candidates and a traceable explanation of why.
+**Design principle: AI recommends; deterministic financial rules decide.**
 
-**Python 3.12+ · DuckDB SQL · Typer CLI · Jinja2 · pytest · Ruff · mypy · GitHub Actions**
+**Python 3.12+ · DuckDB SQL · Llama 3 / Ollama · Chat Completions API · Typer CLI · Jinja2 · pytest · Ruff · mypy · GitHub Actions**
 
-## See the result
+## Project highlights
+
+| Deterministic reconciliation | AI exception review | Software reliability |
+| --- | --- | --- |
+| 45,000 synthetic records in 4.213 s | 8 of 12 labelled matches recovered | 85 passing tests, including 55 existing regressions |
+| Exact monetary accounting in integer cents | 66.7% recall and precision on 18 synthetic cases | All six authoritative CSVs byte-identical with and without AI in the live demo |
+
+The runtime excludes AI inference and report writing. AI results are exploratory, not held-out production performance: the LLM made four false recommendations and one response was rejected. Local inference incurred no API fees, but had a median review latency of 9.95 seconds per case. See [benchmark results](#measured-benchmark-results) and [limitations](#scope-and-limitations).
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Invoice CSV] --> C[Parse, validate and normalize]
+    B[Payment CSV] --> C
+    C --> D[DuckDB reconciliation pipeline]
+    D --> E[Financial integrity checks]
+    E --> F[Six authoritative CSV exports]
+    E --> G[Eligible missing-reference review candidates]
+    G --> H{AI review enabled?}
+    H -->|Yes| I[LLM ranking or abstention]
+    I --> J[Local candidate and evidence validation]
+    J --> K[Separate AI advisory CSV]
+    F --> L[HTML audit report]
+    K --> L
+    H -->|No| L
+```
+
+The optional AI layer operates only after the deterministic engine completes its integrity checks. It receives eligible candidates and selected text evidence, returns structured recommendations or abstentions, and cannot confirm payment links or calculate settlements. Invalid responses and provider failures do not prevent publication of valid deterministic results.
+
+## AI evaluation at a glance
+
+| Method | Decision accuracy | Precision | Recall |
+| --- | ---: | ---: | ---: |
+| Deterministic unique | 33.3% | 33.3% | 8.3% |
+| Fuzzy text | 44.4% | **75.0%** | 25.0% |
+| Character trigram vectors | 55.6% | 66.7% | 50.0% |
+| Dense vectors from Llama 3 | 44.4% | 50.0% | 33.3% |
+| LLM ranking with Llama 3 | **61.1%** | 66.7% | **66.7%** |
+
+On the 18-case synthetic development corpus, LLM ranking recovered two more labelled matches than character trigram similarity (8 versus 6), but had lower precision than fuzzy text and substantially higher latency. This trade-off motivates advisory review rather than automatic settlement. The corpus informed the prompt and instruction screening, so a larger independent evaluation is needed.
+
+[Run locally](#try-it-locally) · [AI setup and safeguards](#optional-ai-exception-review-v2) · [Full AI benchmark](#measured-benchmark-results) · [SQL engineering](#sql-engineering) · [Deterministic performance](#performance)
+
+## See the result (deterministic demo)
 
 ![Generated reconciliation report showing settlement counts, currency controls, exceptions, and source-line references](examples/report-preview.png)
 
@@ -27,40 +71,6 @@ The same run also surfaces duplicate exports, normalization collisions, missing 
 - **Makes exceptions actionable.** Separately identifies duplicates, invalid records, unknown or conflicting references, and optional review candidates for unreferenced payments.
 - **Preserves an audit trail.** Carries original identifiers, CSV source-line locations, amounts, matching rules, and exception reasons into the outputs.
 - **Checks the money.** Reconciles raw, accepted, quarantined, confirmed, and unresolved amounts with independent SQL integrity checks.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Invoice CSV] --> C[Parse and validate]
-    B[Payment CSV] --> C
-    C --> D[Normalize IDs and amounts]
-    D --> E[DuckDB SQL pipeline]
-    E --> F[Reference routing and settlements]
-    F --> G[Financial integrity checks]
-    G --> H[CSV audit exports]
-    G --> I[Standalone HTML report]
-```
-
-The pipeline combines Python's CSV parsing and exact monetary validation with a DuckDB SQL reconciliation engine. It stages a parameterized batch, classifies identity conflicts and reference routes, aggregates invoice settlements, computes review candidates, and checks row-level and monetary invariants before generating reports.
-
-[Ingestion](src/reconcile_engine/ingestion.py) · [Reconciliation engine](src/reconcile_engine/engine.py) · [SQL pipeline](src/reconcile_engine/queries) · [Reporting](src/reconcile_engine/reporting.py)
-
-### Matching decisions
-
-| Situation | Engine behavior |
-| --- | --- |
-| Valid unique invoice reference; same currency | Confirm eligible payment link(s). |
-| Payments total less than invoice | Record confirmed links and the remaining invoice balance. |
-| Multiple payments total exactly the invoice | Confirm a split settlement. |
-| Linked payments exceed invoice amount | Flag the overpaid group; **all its payments remain unresolved** pending review. |
-| Duplicate IDs or normalization collisions | Quarantine the entire affected identity group, including invalid rows. |
-| Missing invoice reference | Suggest candidates under strict amount/currency/date rules; **do not auto-match**. |
-| Unknown, invalid, duplicate, or cross-currency reference | Route to a specific exception category. |
-
-For review-only suggestions, an unreferenced payment must have the same currency and exact amount as a still-unmatched invoice, fall within the configured absolute date window, and match the normalized customer ID when one is supplied. **Even one suggested candidate is not automatically confirmed.**
-
-Identifiers use leading/trailing whitespace trimming and Unicode case folding; internal whitespace, punctuation, and leading zeros are retained. Distinct original IDs that normalize to one identifier are treated as ambiguous.
 
 ## Try it locally
 
@@ -92,6 +102,101 @@ Use `reconcile run --help` for options, including `--review-window-days N` (defa
 | `review_candidates.csv` | Possible—but **unconfirmed**—matches for manual investigation. |
 | `control_totals.csv` | Monetary and record counts by currency, source type, and outcome. |
 | `summary.csv` | Import and reconciliation counts, duplicates, and ambiguity totals. |
+| `ai_review.csv` (optional) | Separate advisory rankings, evidence, abstentions, and request diagnostics; never authoritative settlements. |
+
+## Optional AI exception review (V2)
+
+The AI review can rank eligible invoices for a human investigating a missing-reference payment. It runs after the existing SQL integrity checks and uses the same candidate list as `review_candidates.csv`. Only the deterministic pipeline can confirm a payment link or calculate a settlement.
+
+### Integration boundaries
+
+| Existing boundary | V2 integration |
+| --- | --- |
+| `ingestion.py` stores all supplied fields in each `SourceRow.raw_record`. Payment descriptions are optional. Invoice descriptions, customer names, and purchase orders can already be supplied as extra headers. | Read `description`, `customer_name`, and `purchase_order` from either CSV. All are optional. |
+| `candidates.sql` limits review to accepted payments with a missing reference and accepted, unmatched invoices with exact amount and currency, within the date window and with the same customer ID when supplied. | Use the existing candidates by source file, line, and ID. Rank only this set. Missing-reference payments with zero candidates receive a local abstention. |
+| `audit.sql` and `checks.sql` define exception categories and verify row coverage, controls, outcome exclusivity, and invoice balances. `ReconciliationResult` holds the six authoritative tables. | Reconcile and verify first, analyze read-only candidate cases, then pass a separate advisory table to reporting. |
+| `reporting.py` stages and publishes six CSVs and a standalone HTML report. | With `--ai-review`, publish `ai_review.csv` and a linked HTML section in the same report transaction. The six existing CSVs keep their original schemas and values. |
+
+The additional CSV has a row for each ranked invoice or a status row for each abstained, unavailable, or skipped payment. It includes payment and invoice source lines, eligible count, rank, selected source excerpts, and differences in dates and supplied metadata. It records the prompt version and, for attempted calls, the configured model, served model when returned, latency, and token counts when reported. Request metrics appear once per payment. An apostrophe protects text with a leading spreadsheet formula prefix. A later deterministic run removes a previously linked companion CSV from that output directory as part of publishing.
+
+### Run a synthetic demonstration
+
+Run the offline benchmark to create a synthetic batch with comparable metadata, then configure a local chat endpoint with a model already available on the server.
+
+```powershell
+python scripts/benchmark_ai_review.py --dataset-dir reports/ai-synthetic
+$env:RECONCILE_AI_ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions"
+$env:RECONCILE_AI_MODEL = "llama3:latest"
+$env:RECONCILE_AI_TIMEOUT = "75"
+reconcile run --invoices reports/ai-synthetic/invoices.csv --payments reports/ai-synthetic/payments.csv --output reports/ai-demo --ai-review
+```
+
+The bundled adapter uses Chat Completions with strict JSON Schema and accepts a compatible endpoint and model. A hosted HTTPS endpoint requires `RECONCILE_AI_API_KEY`. Loopback endpoints can run without a key. The `ReviewProvider` protocol also supports other adapters in Python. Omit `--ai-review` for the original, offline workflow. [Chat Completions structured output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat) · [Ollama API compatibility](https://docs.ollama.com/api/openai-compatibility)
+
+### Evidence and failure handling
+
+- The provider receives case-local candidate aliases, relative date distances, and up to 200 characters from each allowlisted field. Dedicated fields for source paths, record IDs, exact dates, amounts, and currencies stay local. Text normalization removes control characters and masks common email, URL, and long digit patterns. Allowed text can still include customer names, purchase order codes, identifiers, and other sensitive details embedded in free text. Treat the resulting advisory CSV and HTML as sensitive artifacts.
+- The prompt treats field values as untrusted. A local check abstains on overt commands to override rules or select a candidate alias. The provider has no tools. Each response is checked locally for exact shape, allowed outcome, unique eligible IDs, and a source-backed evidence reference that belongs to each ranked invoice. The engine supplies the quotes and discrepancy text from the local record. The text check is heuristic, and a valid evidence reference proves provenance only. Its relevance and any recommendation still require human judgment.
+- Cases with empty, oversized, or indistinguishable candidate sets, or missing comparable text, can abstain before a request. The default limit is 25 requests per run, adjustable with `--ai-max-requests`. Case processing is serial, in payment source order. Candidate sets above eight receive an abstention without truncation.
+- Requests use HTTPS for remote providers, block redirects, and use a bounded response size and an I/O timeout of 15 seconds by default. Refusals, malformed or incomplete responses, and HTTP and network failures are recorded as unavailable. Failed responses produce no recommendations. The CLI still publishes the deterministic reports and succeeds if reconciliation and report publication succeed. There are no automatic retries.
+
+### Synthetic benchmark method
+
+`scripts/benchmark_ai_review.py` writes the inputs and independent labels to a temporary directory. Use `--dataset-dir` to keep them in a new directory. The 18 cases include purchase orders, customer aliases and typos, paraphrases, negation, conflicting and identical evidence, an injection attempt, and eligibility limits. The batch has 12 labelled matches. The deterministic candidate list contains 10 of those 12. The date and currency filters each exclude one.
+
+- **Deterministic unique** recommends the sole eligible invoice for scoring purposes. The real engine keeps those candidates unconfirmed.
+- **Fuzzy text** uses the strongest pairwise character similarity with a 0.63 minimum and 0.08 lead over the runner-up.
+- **Embedding similarity** uses cosine similarity on character trigram vectors offline, with a 0.30 minimum and 0.08 lead. `--embedding-model` selects an embeddings API with a 0.55 minimum and 0.03 lead.
+- **LLM ranking** uses the same provider, validator, and abstention path as the CLI. Scoring uses the top recommendation.
+
+Decision accuracy counts correct recommendations and correct abstentions across all cases. Precision measures correct recommendations divided by recommendations. Recall measures correct recommendations divided by the 12 labelled matches. False recommendations include a wrong invoice on a labelled match and any recommendation on a case labelled for abstention. Unavailable cases appear separately and receive no credit. Latency measures per-case ranking after deterministic reconciliation and candidate construction. Optional prices are USD per million input or output tokens. Missing usage or prices appear as unknown for paid requests.
+
+```powershell
+python scripts/benchmark_ai_review.py --details
+python scripts/benchmark_ai_review.py --llm --llm-input-price 0 --llm-output-price 0 --embedding-model llama3:latest --embedding-price 0 --embedding-timeout 75 --details
+```
+
+The embedding API defaults to the local Ollama `/v1/embeddings` endpoint. For another compatible server, pass `--embedding-endpoint` and set `RECONCILE_EMBEDDING_API_KEY` when credentials are required.
+
+### Measured benchmark results
+
+One local run used Python 3.12.16, Ollama 0.17.1, and `llama3:latest` (model ID `365c0bd3c000`) on Windows with a GTX 1650. The offline trigram row is from a separate run on the same synthetic cases. Latencies include local ranking and API time after deterministic reconciliation.
+
+| Method | Decision accuracy | Precision | Recall | Abstention | Unavailable | False recommendations | Median / p95 latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Deterministic unique | 33.3% | 33.3% | 8.3% | 83.3% | 0 | 2 | 0.00 / 0.00 |
+| Fuzzy text | 44.4% | 75.0% | 25.0% | 77.8% | 0 | 1 | 0.35 / 1.54 |
+| Character trigram vectors | 55.6% | 66.7% | 50.0% | 50.0% | 0 | 3 | 0.31 / 2.87 |
+| Dense vectors from Llama 3 | 44.4% | 50.0% | 33.3% | 55.6% | 0 | 4 | 2,606.31 / 4,423.37 |
+| LLM ranking with Llama 3 | **61.1%** | 66.7% | **66.7%** | 27.8% | 1 | 4 | 9,945.68 / 22,256.99 |
+
+Dense embeddings used 16 requests and 394 input tokens. LLM ranking used 13 requests, 6,308 input tokens, and 486 output tokens. Local inference incurred $0 in API fees. These figures exclude compute and electricity costs.
+
+LLM ranking recovered eight of the 12 labelled matches, including the three paraphrased purposes and the case with a voided purchase order. The local instruction check withheld the explicit injection case before transmission. The model still recommended four wrong invoices across conflicting or weak evidence, unrelated text, and a date-gated case. The output validator rejected one response. Candidate eligibility and the review cap excluded three labelled invoices from ranking.
+
+The small corpus informed the prompt and instruction check. Production evaluation still needs a larger held-out corpus, a dedicated embedding model, target-provider measurements, and assessment of evidence quality and provider data retention. This version covers missing-reference review. Multiple payments competing for one invoice, settlement allocation, and calibrated confidence are outside this scope.
+
+## Deterministic reconciliation
+
+The pipeline combines Python's CSV parsing and exact monetary validation with a DuckDB SQL reconciliation engine. It stages a parameterized batch, classifies identity conflicts and reference routes, aggregates invoice settlements, computes review candidates, and checks row-level and monetary invariants before generating reports.
+
+[Ingestion](src/reconcile_engine/ingestion.py) · [Reconciliation engine](src/reconcile_engine/engine.py) · [SQL pipeline](src/reconcile_engine/queries) · [Reporting](src/reconcile_engine/reporting.py)
+
+### Matching decisions
+
+| Situation | Engine behavior |
+| --- | --- |
+| Valid unique invoice reference; same currency | Confirm eligible payment link(s). |
+| Payments total less than invoice | Record confirmed links and the remaining invoice balance. |
+| Multiple payments total exactly the invoice | Confirm a split settlement. |
+| Linked payments exceed invoice amount | Flag the overpaid group; **all its payments remain unresolved** pending review. |
+| Duplicate IDs or normalization collisions | Quarantine the entire affected identity group, including invalid rows. |
+| Missing invoice reference | Suggest candidates under strict amount/currency/date rules; **do not auto-match**. |
+| Unknown, invalid, duplicate, or cross-currency reference | Route to a specific exception category. |
+
+For review-only suggestions, an unreferenced payment must have the same currency and exact amount as a still-unmatched invoice, fall within the configured absolute date window, and match the normalized customer ID when one is supplied. **Even one suggested candidate is not automatically confirmed.**
+
+Identifiers use leading/trailing whitespace trimming and Unicode case folding; internal whitespace, punctuation, and leading zeros are retained. Distinct original IDs that normalize to one identifier are treated as ambiguous.
 
 ## Financial integrity by design
 
@@ -197,78 +302,6 @@ CSV headers are case-sensitive (column order is flexible). Files use comma separ
 
 Monetary values must be positive plain decimals with at most two fractional digits; excess precision, zero/negative amounts, unsupported currencies, and out-of-range values are quarantined. A record supports up to **9,223,372,036,854,775,807** minor units; DuckDB widens aggregate sums to `HUGEINT`. Output fields suffixed `_minor` are integer cents.
 
-## Optional AI exception review (V2)
-
-The AI review can rank eligible invoices for a human investigating a missing-reference payment. It runs after the existing SQL integrity checks and uses the same candidate list as `review_candidates.csv`. Only the deterministic pipeline can confirm a payment link or calculate a settlement.
-
-### Repository audit and integration
-
-| Existing boundary | V2 integration |
-| --- | --- |
-| `ingestion.py` stores all supplied fields in each `SourceRow.raw_record`. Payment descriptions are optional. Invoice descriptions, customer names, and purchase orders can already be supplied as extra headers. | Read `description`, `customer_name`, and `purchase_order` from either CSV. All are optional. |
-| `candidates.sql` limits review to accepted payments with a missing reference and accepted, unmatched invoices with exact amount and currency, within the date window and with the same customer ID when supplied. | Use the existing candidates by source file, line, and ID. Rank only this set. Missing-reference payments with zero candidates receive a local abstention. |
-| `audit.sql` and `checks.sql` define exception categories and verify row coverage, controls, outcome exclusivity, and invoice balances. `ReconciliationResult` holds the six authoritative tables. | Reconcile and verify first, analyze read-only candidate cases, then pass a separate advisory table to reporting. |
-| `reporting.py` stages and publishes six CSVs and a standalone HTML report. | With `--ai-review`, publish `ai_review.csv` and a linked HTML section in the same report transaction. The six existing CSVs keep their original schemas and values. |
-
-The additional CSV has a row for each ranked invoice or a status row for each abstained, unavailable, or skipped payment. It includes payment and invoice source lines, eligible count, rank, selected source excerpts, and differences in dates and supplied metadata. It records the prompt version and, for attempted calls, the configured model, served model when returned, latency, and token counts when reported. Request metrics appear once per payment. An apostrophe protects text with a leading spreadsheet formula prefix. A later deterministic run removes a previously linked companion CSV from that output directory as part of publishing.
-
-### Run a synthetic demonstration
-
-Run the offline benchmark to create a synthetic batch with comparable metadata, then configure a local chat endpoint with a model already available on the server.
-
-```powershell
-python scripts/benchmark_ai_review.py --dataset-dir reports/ai-synthetic
-$env:RECONCILE_AI_ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions"
-$env:RECONCILE_AI_MODEL = "llama3:latest"
-$env:RECONCILE_AI_TIMEOUT = "75"
-reconcile run --invoices reports/ai-synthetic/invoices.csv --payments reports/ai-synthetic/payments.csv --output reports/ai-demo --ai-review
-```
-
-The bundled adapter uses Chat Completions with strict JSON Schema and accepts a compatible endpoint and model. A hosted HTTPS endpoint requires `RECONCILE_AI_API_KEY`. Loopback endpoints can run without a key. The `ReviewProvider` protocol also supports other adapters in Python. Omit `--ai-review` for the original, offline workflow. [Chat Completions structured output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat) · [Ollama API compatibility](https://docs.ollama.com/api/openai-compatibility)
-
-### Evidence and failure handling
-
-- The provider receives case-local candidate aliases, relative date distances, and up to 200 characters from each allowlisted field. Dedicated fields for source paths, record IDs, exact dates, amounts, and currencies stay local. Text normalization removes control characters and masks common email, URL, and long digit patterns. Allowed text can still include customer names, purchase order codes, identifiers, and other sensitive details embedded in free text. Treat the resulting advisory CSV and HTML as sensitive artifacts.
-- The prompt treats field values as untrusted. A local check abstains on overt commands to override rules or select a candidate alias. The provider has no tools. Each response is checked locally for exact shape, allowed outcome, unique eligible IDs, and a source-backed evidence reference that belongs to each ranked invoice. The engine supplies the quotes and discrepancy text from the local record. The text check is heuristic, and a valid evidence reference proves provenance only. Its relevance and any recommendation still require human judgment.
-- Cases with empty, oversized, or indistinguishable candidate sets, or missing comparable text, can abstain before a request. The default limit is 25 requests per run, adjustable with `--ai-max-requests`. Case processing is serial, in payment source order. Candidate sets above eight receive an abstention without truncation.
-- Requests use HTTPS for remote providers, block redirects, and use a bounded response size and an I/O timeout of 15 seconds by default. Refusals, malformed or incomplete responses, and HTTP and network failures are recorded as unavailable. Failed responses produce no recommendations. The CLI still publishes the deterministic reports and succeeds if reconciliation and report publication succeed. There are no automatic retries.
-
-### Synthetic benchmark method
-
-`scripts/benchmark_ai_review.py` writes the inputs and independent labels to a temporary directory. Use `--dataset-dir` to keep them in a new directory. The 18 cases include purchase orders, customer aliases and typos, paraphrases, negation, conflicting and identical evidence, an injection attempt, and eligibility limits. The batch has 12 labelled matches. The deterministic candidate list contains 10 of those 12. The date and currency filters each exclude one.
-
-- **Deterministic unique** recommends the sole eligible invoice for scoring purposes. The real engine keeps those candidates unconfirmed.
-- **Fuzzy text** uses the strongest pairwise character similarity with a 0.63 minimum and 0.08 lead over the runner-up.
-- **Embedding similarity** uses cosine similarity on character trigram vectors offline, with a 0.30 minimum and 0.08 lead. `--embedding-model` selects an embeddings API with a 0.55 minimum and 0.03 lead.
-- **LLM ranking** uses the same provider, validator, and abstention path as the CLI. Scoring uses the top recommendation.
-
-Decision accuracy counts correct recommendations and correct abstentions across all cases. Precision measures correct recommendations divided by recommendations. Recall measures correct recommendations divided by the 12 labelled matches. False recommendations include a wrong invoice on a labelled match and any recommendation on a case labelled for abstention. Unavailable cases appear separately and receive no credit. Latency measures per-case ranking after deterministic reconciliation and candidate construction. Optional prices are USD per million input or output tokens. Missing usage or prices appear as unknown for paid requests.
-
-```powershell
-python scripts/benchmark_ai_review.py --details
-python scripts/benchmark_ai_review.py --llm --llm-input-price 0 --llm-output-price 0 --embedding-model llama3:latest --embedding-price 0 --embedding-timeout 75 --details
-```
-
-The embedding API defaults to the local Ollama `/v1/embeddings` endpoint. For another compatible server, pass `--embedding-endpoint` and set `RECONCILE_EMBEDDING_API_KEY` when credentials are required.
-
-### Measured benchmark results
-
-One local run used Python 3.12.16, Ollama 0.17.1, and `llama3:latest` (model ID `365c0bd3c000`) on Windows with a GTX 1650. The offline trigram row is from a separate run on the same synthetic cases. Latencies include local ranking and API time after deterministic reconciliation.
-
-| Method | Decision accuracy | Precision | Recall | Abstention | Unavailable | False recommendations | Median / p95 latency (ms) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Deterministic unique | 33.3% | 33.3% | 8.3% | 83.3% | 0 | 2 | 0.00 / 0.00 |
-| Fuzzy text | 44.4% | 75.0% | 25.0% | 77.8% | 0 | 1 | 0.35 / 1.54 |
-| Character trigram vectors | 55.6% | 66.7% | 50.0% | 50.0% | 0 | 3 | 0.31 / 2.87 |
-| Dense vectors from Llama 3 | 44.4% | 50.0% | 33.3% | 55.6% | 0 | 4 | 2,606.31 / 4,423.37 |
-| LLM ranking with Llama 3 | **61.1%** | 66.7% | **66.7%** | 27.8% | 1 | 4 | 9,945.68 / 22,256.99 |
-
-Dense embeddings used 16 requests and 394 input tokens. LLM ranking used 13 requests, 6,308 input tokens, and 486 output tokens. Local inference incurred $0 in API fees. These figures exclude compute and electricity costs.
-
-LLM ranking recovered eight of the 12 labelled matches, including the three paraphrased purposes and the case with a voided purchase order. The local instruction check withheld the explicit injection case before transmission. The model still recommended four wrong invoices across conflicting or weak evidence, unrelated text, and a date-gated case. The output validator rejected one response. Candidate eligibility and the review cap excluded three labelled invoices from ranking.
-
-The small corpus informed the prompt and instruction check. Production evaluation still needs a larger held-out corpus, a dedicated embedding model, target-provider measurements, and assessment of evidence quality and provider data retention. This version covers missing-reference review. Multiple payments competing for one invoice, settlement allocation, and calibrated confidence are outside this scope.
-
 ## Quality checks
 
 ```bash
@@ -279,8 +312,11 @@ mypy
 python -m pytest
 ```
 
-The repository includes automated tests and a [GitHub Actions workflow](.github/workflows/ci.yml). The CLI returns an error if reconciliation integrity checks fail rather than silently producing a successful report.
+The reported V2 verification passed **85 tests (including 55 existing regressions)**, Ruff and mypy. The live AI demo and offline run produced byte-identical authoritative CSVs. The repository includes a [GitHub Actions workflow](.github/workflows/ci.yml). The CLI returns an error if reconciliation integrity checks fail rather than silently producing a successful report.
 
 ## Scope and limitations
 
-This is a **batch reconciliation engine**, not a general ledger or payment-posting system. Version 1 processes one invoice export and one payment export per run and holds data/results in memory. It supports positive same-currency transactions and one explicit invoice reference per payment. It does **not** perform FX conversion, handle refunds, chargebacks, credits or adjustments, or solve general many-to-many allocations. Overpayments and review candidates require human decisions; common amounts can produce large candidate sets when customer IDs are absent.
+This is a **batch reconciliation engine**, not a general ledger or payment-posting system. The deterministic engine processes one invoice export and one payment export per run and holds data/results in memory. It supports positive same-currency transactions and one explicit invoice reference per payment. It does **not** perform FX conversion, handle refunds, chargebacks, credits or adjustments, or solve general many-to-many allocations. Overpayments and review candidates require human decisions; common amounts can produce large candidate sets when customer IDs are absent.
+
+
+The optional AI layer is a review aid, not a settlement authority. It covers missing-reference cases only, uses heuristic instruction screening rather than a comprehensive prompt-injection defense, and may send sensitive free-text metadata to a configured provider. Evidence validation establishes provenance, not semantic correctness. The current synthetic evaluation is small and informed development; it does not establish production accuracy.
