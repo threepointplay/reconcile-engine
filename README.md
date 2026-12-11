@@ -1,14 +1,40 @@
 # Reconcile Engine
 
-**Financial reconciliation with deterministic controls and LLM-assisted exception review.**
+**A local financial operations workspace for reconciling invoices and payments.**
 
-Reconcile Engine connects invoice and payment exports using Python and DuckDB SQL. It confirms evidence-backed payment links, calculates partial and split settlements, detects exceptions, and accounts for every accepted payment cent. An optional LLM review layer ranks ambiguous missing-reference candidates using semantic evidence, without changing confirmed settlements or financial records.
+Import a pair of CSVs, follow the reconciliation job, and investigate exceptions against original records and eligible invoices. Review decisions and exact settlements are recorded with operator, evidence, and audit history. PostgreSQL keeps prior runs and their original exports available for inspection.
 
 **Design principle: AI recommends; deterministic financial rules decide.**
 
-**Python 3.12+ · DuckDB SQL · Llama 3 / Ollama · Chat Completions API · Typer CLI · Jinja2 · pytest · Ruff · mypy · GitHub Actions**
+Reconcile Engine uses Java 21 and Spring Boot for workflow and persistence, Angular for the workspace, and the existing Python and DuckDB engine for reconciliation. The standalone Typer CLI supports the same deterministic engine, reports, and optional Llama 3 or compatible Chat Completions review.
 
-## Project highlights
+## Run the workspace
+
+With Docker and Compose installed, start the stack from the repository root.
+
+```bash
+docker compose up --build
+```
+
+Open `http://127.0.0.1:8080`. In **Import files**, use [invoices.csv](examples/invoices.csv) and [payments.csv](examples/payments.csv) to run the synthetic example. Open **Exceptions** to inspect a payment and its eligible invoices. **Audit log** tracks processing, review decisions, and allocations. The run summary shows current balances and provides downloads of the original engine artifacts. The default deterministic workflow requires no model.
+
+| Workflow | Where to look |
+| --- | --- |
+| Import CSVs and follow asynchronous job status | [Run submission and history](backend/src/main/java/io/reconcile/workspace/runs) · [Worker and result publishing](backend/src/main/java/io/reconcile/workspace/processing) |
+| Investigate exceptions and record decisions | [Angular investigation workspace](frontend/src/app/review) · [Review transactions](backend/src/main/java/io/reconcile/workspace/review) |
+| Verify data ownership and financial controls | [Architecture and integrity](docs/v3-architecture.md) · [Flyway migrations](backend/src/main/resources/db/migration) |
+| Integrate with the local API | `http://127.0.0.1:8080/swagger-ui/index.html` · [Processing contract](docs/v3-processor-contract.md) |
+| Develop and verify the stack | [Local setup and test commands](docs/v3-development.md) |
+
+The workspace is single-user or shared by trusted operators on the same machine. Actor IDs are entered by operators. See the [workspace scope](docs/v3-architecture.md#scope) for operational and financial limits.
+
+![Workspace overview showing per-currency balances and recent runs from the synthetic example](docs/v3-overview.png)
+
+[See the exception investigation workspace](docs/v3-investigation.png).
+
+V3 verification passed 92 Python tests, 16 Java tests with real PostgreSQL coverage, five Angular tests, and two Playwright workflows through Nginx. See the [verification matrix](docs/v3-development.md#recorded-verification) for the environments and coverage.
+
+## Standalone engine benchmarks
 
 | Deterministic reconciliation | AI exception review | Software reliability |
 | --- | --- | --- |
@@ -17,7 +43,7 @@ Reconcile Engine connects invoice and payment exports using Python and DuckDB SQ
 
 The runtime excludes AI inference and report writing. AI results are exploratory, not held-out production performance: the LLM made four false recommendations and one response was rejected. Local inference incurred no API fees, but had a median review latency of 9.95 seconds per case. See [benchmark results](#measured-benchmark-results) and [limitations](#scope-and-limitations).
 
-## Architecture
+## Standalone engine architecture
 
 ```mermaid
 flowchart TD
@@ -316,7 +342,7 @@ The reported V2 verification passed **85 tests (including 55 existing regression
 
 ## Scope and limitations
 
-This is a **batch reconciliation engine**, not a general ledger or payment-posting system. The deterministic engine processes one invoice export and one payment export per run and holds data/results in memory. It supports positive same-currency transactions and one explicit invoice reference per payment. It does **not** perform FX conversion, handle refunds, chargebacks, credits or adjustments, or solve general many-to-many allocations. Overpayments and review candidates require human decisions; common amounts can produce large candidate sets when customer IDs are absent.
+The standalone engine processes one invoice export and one payment export per run and holds data and results in memory. It supports positive same-currency transactions and one explicit invoice reference per payment. FX conversion, refunds, chargebacks, credits, adjustments, and general many-to-many allocations are outside the engine's scope. Overpayments and review candidates require human decisions. Common amounts can produce large candidate sets when customer IDs are absent.
 
 
 The optional AI layer is a review aid, not a settlement authority. It covers missing-reference cases only, uses heuristic instruction screening rather than a comprehensive prompt-injection defense, and may send sensitive free-text metadata to a configured provider. Evidence validation establishes provenance, not semantic correctness. The current synthetic evaluation is small and informed development; it does not establish production accuracy.

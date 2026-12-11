@@ -1,4 +1,4 @@
-# V3 architecture and implementation plan
+# V3 architecture and financial integrity
 
 V3 runs as a local, single-workspace financial operations application. The Angular workspace imports two CSVs, follows reconciliation progress, and provides persistent exception investigation and audit history. The standalone CLI remains a supported entry point to the same engine.
 
@@ -23,12 +23,55 @@ The original engine result and artifacts are durable evidence. Human review chan
 
 General allocations, adjustments, reference corrections outside the candidate set, and reversal policy remain open accounting questions. The application can record evidence and review decisions for these cases. Optional AI recommendations remain advisory and carry no allocation authority.
 
-## Implementation sequence
+## PostgreSQL ownership
 
-1. Build the typed processor contract with deterministic CLI parity tests.
-2. Add the Java application and Flyway schema, then connect ingestion, PostgreSQL claims, validated publication, and exception reads.
-3. Add idempotent human review commands, version checks, exact settlement, and the transactional audit trail.
-4. Build the Angular overview, import, run history, investigation, and audit views against the API.
-5. Verify the workflow with PostgreSQL and Playwright, then document Compose, diagnostics, and the boundaries of verified behaviour.
+| Records | Ownership |
+| --- | --- |
+| `reconciliation_run`, `run_input` | The run preserves its options, original input bytes, display filenames, and SHA-256 fingerprints. Original files are retrieved by run and source type. |
+| `processing_job` | The durable queue records attempts, leases, completion, and structured errors. A run has one job. |
+| `result_snapshot`, `run_artifact` | The original summary, per-currency controls, confirmed matches, invoice balances, and rendered artifacts are written once. |
+| `exception_record`, `candidate_evidence`, `ai_advisory` | Run-scoped original transaction evidence, indexed review queues, deterministic candidates, and advisory evidence. Only the exception's workflow state and version are updated. |
+| `review_decision`, `financial_resolution`, `audit_event` | Append-only application operations with run-scoped foreign keys. The API derives current settlement totals from the original controls and committed resolutions. |
 
-Each attempt has a unique lease token. Java retries recoverable failures and abandoned attempts up to a finite limit. A stale attempt cannot publish after its lease expires. Reconciliation and optional provider calls can repeat after interruptions. The database commits one visible result per run.
+Application transactions enforce this write model. Operators with direct database access control the underlying trust boundary. Raw inputs and artifacts use PostgreSQL byte storage to keep publication and backup atomic in the local workspace.
+
+## Durable processing
+
+```mermaid
+stateDiagram-v2
+    [*] --> Queued: Submit run
+    Queued --> Running: Claim available job
+    Running --> Queued: Transient failure or expired lease with attempts left
+    Running --> Failed: Terminal failure or retry limit
+    Running --> Completed: Validate and publish
+    Completed --> [*]
+    Failed --> [*]
+```
+
+- A multipart submission carries an `Idempotency-Key` UUID. The same key and content replay the original run. A changed file, filename, or option under the same key returns HTTP 409. Input rows, job, and admission audit event commit together.
+- Workers claim with `FOR UPDATE SKIP LOCKED`, an attempt counter, and a unique lease token valid for 180 seconds. Database time controls leasing. Capacity defaults to two in-flight jobs per backend instance. A queued retry has a short attempt-based delay. An expired lease is reclaimed by a poller. The third attempt is the final attempt.
+- Worker completion holds the live job lock and transactionally publishes the result, all indexed evidence, report bytes, and the audit event. A stale token cannot finalize the run. If Java loses a successful processor response before commit, a later attempt may re-run DuckDB and call the AI provider again. There is one committed result per run and execution can repeat. A structural CSV error or failed integrity check is terminal.
+- The internal transport, result validation, failure codes, and amount encoding are specified in the [processor contract](v3-processor-contract.md).
+
+## Review state and allocation
+
+| Action | Transition |
+| --- | --- |
+| Confirm association or reject candidate | An open, deferred, or evidence-requested exception becomes reviewed. Financial balances stay the same. |
+| Defer or request evidence | An active exception moves to deferred or needs evidence. |
+| Reopen | A reviewed, deferred, or evidence-requested exception returns to open when it has no allocation. |
+| Add note | Keeps the current state and appends a new decision version. |
+| Apply exact settlement | Explicitly authorizes the full payment against a still-available eligible invoice and closes the review. |
+
+Every command carries a UUID and the exception version the operator saw. The transaction locks the exception, checks command replay before checking the expected version, validates the transition, and commits the decision and audit event together. A stale version or competing invoice claim returns HTTP 409. The next version records each decision, including notes. Audit events carry the before and after state and the reason.
+
+An exact settlement requires a validated deterministic candidate for an accepted, unresolved missing-reference payment and an originally unmatched invoice. Amount and currency match exactly. The allocation transaction locks the invoice exception as well. Unique keys on the original payment exception and invoice source line prevent reuse within the run. A composite foreign key ties the allocation to the candidate's original amount and currency and another ties it to the explicit financial decision. A losing transaction rolls back its review decision and audit event.
+
+For each payment currency, current confirmed amounts increase by the resolution total and current unresolved amounts decrease by the same total. The accepted amount is unchanged. Source amounts fit in signed 64-bit minor units. Aggregate arithmetic uses DuckDB `HUGEINT`, PostgreSQL exact numerics, Java `BigInteger`, and TypeScript `BigInt`. AI advisory records have no path to allocation without an explicit operator command.
+
+## Scope
+
+- A run is a self-contained reconciliation of two source exports. Allocation uniqueness is scoped to that run. There is no cross-run ledger or external posting.
+- Exact settlements are final within the workspace. Reversal, overpayment allocation, credits, refunds, FX, general splits during review, and unmatched reference corrections need accounting policy beyond this release. The existing deterministic explicit-reference engine continues to handle its supported partial and split payments.
+- The workspace binds to loopback by default. It uses operator-entered actor IDs and has no authentication, authorization, or multi-tenancy.
+- The workspace accepts up to 2 MiB and 10,000 source records per file, with up to 30,000 candidate pairs and a 64 MiB processor response bound. The original CLI remains available for larger standalone batches. Browser downloads are the original engine reports and uploaded CSV bytes. The current application balances are available in the workspace summary and API.

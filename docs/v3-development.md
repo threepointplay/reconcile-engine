@@ -1,0 +1,86 @@
+# Develop and verify the V3 workspace
+
+## Compose
+
+From the repository root, run `docker compose up --build` and open `http://127.0.0.1:8080`. If the default port is in use, copy [.env.example](../.env.example) to `.env` and set `RECONCILE_PORT`. The browser origin serves the Angular app, `/api/v1`, and Swagger UI at `/swagger-ui/index.html`. Compose publishes only the loopback frontend port. PostgreSQL persists inputs, results, and audit history in the `workspace-db` volume. Ordinary `docker compose down` keeps that volume.
+
+The default configuration is deterministic. For optional AI, configure `RECONCILE_AI_ENDPOINT`, `RECONCILE_AI_MODEL`, and, for a remote endpoint, `RECONCILE_AI_API_KEY` in the processor environment. The existing provider allows same-host loopback HTTP or HTTPS with a remote key. A separate container's HTTP endpoint is outside that policy. The browser must also request AI at import. The workspace caps advisory requests at five per run and per-request provider timeout at 20 seconds. An unavailable provider produces advisory abstention or unavailability evidence and the deterministic job can still complete.
+
+## Run the components locally
+
+The development stack uses Java 21, Maven, PostgreSQL 17, Python 3.12, and Node 24. Create a local PostgreSQL database called `reconcile` and a login named `reconcile` that owns it. Export `RECONCILE_DB_PASSWORD` for your login, or set `RECONCILE_DB_URL` and `RECONCILE_DB_USER` for an alternate local database. Flyway runs at backend startup.
+
+From the repository root, prepare the processor and start it in a dedicated terminal.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+# Windows PowerShell uses .\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev,processor]"
+waitress-serve --listen=127.0.0.1:8090 --max-request-body-size=6291456 reconcile_engine.processor:application
+```
+
+Start Java and Angular from separate terminals.
+
+```bash
+mvn -f backend/pom.xml spring-boot:run
+```
+
+```bash
+cd frontend
+npm ci
+npm start
+```
+
+Open `http://127.0.0.1:4200`. Angular's development proxy sends API requests to port 8080. The Java service's Swagger UI runs on port 8080. Local health endpoints are `/actuator/health` on the Java port and `/health` on the Python port. Run `docker compose logs backend processor` for container diagnostics. Java job logs carry run ID, job ID, attempt, and failure code. Audit history records lifecycle events.
+
+## Verify
+
+```bash
+ruff check .
+ruff format --check .
+mypy
+python -m pytest
+```
+
+```bash
+RECONCILE_TEST_PROCESSOR_URL=http://127.0.0.1:8090 mvn -f backend/pom.xml verify
+```
+
+The Java suite uses Testcontainers when a Docker engine is available. Set `RECONCILE_TEST_REQUIRE_POSTGRES=true` to require that path. Alternatively, set `RECONCILE_TEST_DB_URL` to a JDBC URL for an isolated local PostgreSQL database and supply `RECONCILE_TEST_DB_USER` and `RECONCILE_TEST_DB_PASSWORD` as needed. The test suite creates a random schema and resets test tables inside it. Set the processor URL to enable real cross-language tests. On PowerShell, assign these values to `$env:VARIABLE` before invoking Maven.
+
+```bash
+cd frontend
+npm ci
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run e2e
+```
+
+Playwright defaults to the local Angular development origin. Set `WORKSPACE_BASE_URL=http://127.0.0.1:8080` to verify the Compose origin or `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome. Browser tests create synthetic runs in the target workspace.
+
+Run `mvn -f backend/pom.xml spotless:apply` and `npm run format` in the frontend directory to apply formatting. Ruff formats the Python code.
+
+## Recorded verification
+
+| Subsystem | Local result |
+| --- | --- |
+| Python 3.12 and DuckDB | 92 pytest tests passed with DuckDB 1.5.6 and 1.4.1. Ruff and mypy passed. The processor produced byte-identical deterministic reports to the standalone CLI with the same logical filenames. The deterministic and offline advisory benchmarks ran successfully. |
+| Java 21 and PostgreSQL 17.9 | Maven verification passed 9 unit and 7 integration tests. Both Flyway migrations ran against local PostgreSQL. Tests exercised job claims, lease recovery, retry, publication rollback, stale decisions, competing allocations, audit consistency, and the live Python processor. |
+| Angular | 5 tests passed, along with ESLint, Prettier, TypeScript checks, and the production build. |
+| Playwright and Nginx | Both browser workflows passed with the compiled Angular bundle and real local services. The tests exercised CSV failure reporting and import through investigation, conflict refresh, exact settlement, audit, and immutable report download. Swagger UI and OpenAPI were reachable through Nginx. |
+| Docker and GitHub Actions | Compose configuration validation passed. The Windows verification host had no Docker daemon, so local container builds, Testcontainers startup, and the Compose launch could not run. GitHub Actions is configured to run those checks. |
+
+The AI-disabled workflow and unavailable-provider behaviour were verified. Live model inference remains covered by the existing standalone evaluation documentation.
+
+## Dependency decisions
+
+Java 21 is the application compilation and runtime target. Spring Boot 4.1 manages the application, Hibernate, Flyway, PostgreSQL JDBC, and test dependencies. springdoc 3.x supplies Swagger and OpenAPI. PostgreSQL 17 is the transactional target used by Compose and the real database integration tests. [Spring Boot 4.1.3](https://spring.io/blog/2026/11/20/spring-boot-4-1-3-available-now/) · [springdoc compatibility](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot).
+
+Angular 21 is an LTS release. The application pins Angular, TypeScript 5.9, RxJS 7, and Playwright in the npm lockfile. Node 24 is used in development, CI, and Docker. [Angular version compatibility](https://angular.dev/reference/versions).
+
+The standalone CLI keeps its existing dependency ranges, including the minimum-dependency CI job. The processor container resolves only its runtime dependencies and verifies the hashes in [processor-requirements.txt](../deploy/processor-requirements.txt). Regenerate intentionally with the command in the lockfile header. Compose uses a named data volume and multi-stage Java and Angular builds.
