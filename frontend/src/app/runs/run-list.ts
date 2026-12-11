@@ -19,7 +19,7 @@ import { Status } from '../shared/presentation';
             <th scope="col">Run</th>
             <th scope="col">Imported</th>
             <th scope="col">Status</th>
-            <th scope="col">Completed</th>
+            <th scope="col">Finished</th>
             <th scope="col">Review mode</th>
           </tr>
         </thead>

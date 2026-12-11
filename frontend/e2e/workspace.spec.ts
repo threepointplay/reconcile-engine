@@ -103,4 +103,14 @@ test('distinguishes structural CSV validation from completed runs with exception
   await expect(page.getByRole('alert')).toContainText('CSV validation failed', { timeout: 30_000 });
   await expect(page.getByRole('alert')).toContainText('missing required columns');
   await expect(page.getByRole('link', { name: 'Exceptions' })).toHaveCount(0);
+
+  const runPrefix = new URL(page.url()).pathname.split('/').at(-1)?.slice(0, 8);
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('link', { name: 'Run history' })
+    .click();
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('FAILED');
+  await expect(page.getByRole('columnheader', { name: 'Finished' })).toBeVisible();
+  const recordedRun = page.getByRole('row').filter({ has: page.getByRole('link', { name: runPrefix }) });
+  await expect(recordedRun).toContainText('Failed');
 });
