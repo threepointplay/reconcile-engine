@@ -10,6 +10,7 @@ import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from typer.testing import CliRunner
 
+from reconcile_engine import processor
 from reconcile_engine.cli import app
 from reconcile_engine.processor import application
 
@@ -128,3 +129,37 @@ def test_ai_unavailable_preserves_deterministic_controls(monkeypatch: MonkeyPatc
     assert status.startswith("200")
     assert result["controlTotals"] == baseline["controlTotals"]
     assert any(row["status"] == "unavailable" for row in result["advisory"])
+
+
+def test_candidate_limit_fails_before_publication(monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setattr(processor, "MAX_CANDIDATES", 1)
+
+    status, error = submit(request())
+
+    assert status.startswith("422")
+    assert error["code"] == "INVALID_INPUT"
+    assert "Candidate count" in error["message"]
+
+
+def test_uses_engine_normalized_currency_and_keeps_original() -> None:
+    document = request()
+    data = (
+        (EXAMPLES / "payments.csv")
+        .read_text(encoding="utf-8")
+        .replace(",CAD,", ",\u00a0CAD\u00a0,")
+    )
+    content = data.encode()
+    document["payments"] = {
+        "content": base64.b64encode(content).decode(),
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+
+    status, result = submit(document)
+
+    assert status.startswith("200")
+    assert any(
+        row["record_kind"] == "payment"
+        and row["raw_currency"] == "\u00a0CAD\u00a0"
+        and row["currency"] == "CAD"
+        for row in result["exceptions"]
+    )

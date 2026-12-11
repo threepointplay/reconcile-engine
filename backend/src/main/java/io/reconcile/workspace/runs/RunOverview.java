@@ -7,10 +7,9 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Immutable;
-
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.Immutable;
 
 /** Read-only JPA projection over a run and its transactional job status. */
 @Entity
@@ -18,11 +17,12 @@ import java.util.UUID;
 @Table(name = "run_overview")
 class RunOverview {
 
-    @Id
-    private UUID id;
+    @Id private UUID id;
     private UUID jobId;
+
     @Enumerated(EnumType.STRING)
     private JobStatus status;
+
     private int attempt;
     private Instant createdAt;
     private Instant finishedAt;
@@ -34,7 +34,16 @@ class RunOverview {
     protected RunOverview() {}
 
     Run response() {
-        return new Run(id, jobId, status, attempt, createdAt, finishedAt,
-                reviewWindowDays, aiEnabled, errorCode, errorMessage);
+        return new Run(
+                id,
+                jobId,
+                status,
+                attempt,
+                createdAt,
+                finishedAt,
+                reviewWindowDays,
+                aiEnabled,
+                errorCode,
+                errorMessage);
     }
 }

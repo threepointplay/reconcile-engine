@@ -20,6 +20,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -35,10 +38,6 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
-
 /** Public local-workspace API. Financial operations run in transactional application services. */
 @RestController
 @RequestMapping("/api/v1")
@@ -50,8 +49,10 @@ class WorkspaceController {
     private final ReviewService review;
 
     WorkspaceController(
-            RunSubmission submission, RunQueries runs, ExceptionQueries exceptions, ReviewService review
-    ) {
+            RunSubmission submission,
+            RunQueries runs,
+            ExceptionQueries exceptions,
+            ReviewService review) {
         this.submission = submission;
         this.runs = runs;
         this.exceptions = exceptions;
@@ -61,20 +62,21 @@ class WorkspaceController {
     @PostMapping(value = "/runs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<Run> submit(
             @RequestHeader("Idempotency-Key") UUID key,
-            @RequestPart MultipartFile invoices, @RequestPart MultipartFile payments,
+            @RequestPart MultipartFile invoices,
+            @RequestPart MultipartFile payments,
             @RequestParam(defaultValue = "7") @Min(0) @Max(3652058) int reviewWindowDays,
-            @RequestParam(defaultValue = "false") boolean aiEnabled
-    ) {
+            @RequestParam(defaultValue = "false") boolean aiEnabled) {
         UUID id = submission.submit(key, invoices, payments, reviewWindowDays, aiEnabled);
-        return ResponseEntity.accepted().location(URI.create("/api/v1/runs/" + id)).body(runs.required(id));
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/v1/runs/" + id))
+                .body(runs.required(id));
     }
 
     @GetMapping("/runs")
     PageResult<Run> runs(
             @RequestParam(required = false) JobStatus status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
-    ) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return runs.list(status, page, size);
     }
 
@@ -101,8 +103,7 @@ class WorkspaceController {
             @RequestParam(required = false) ReviewState state,
             @RequestParam(required = false) RecordKind kind,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size
-    ) {
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
         return exceptions.list(runId, search, category, state, kind, page, size);
     }
 
@@ -113,15 +114,18 @@ class WorkspaceController {
 
     @GetMapping("/runs/{runId}/exceptions/{id}/decisions")
     PageResult<Decision> decisions(
-            @PathVariable UUID runId, @PathVariable UUID id,
+            @PathVariable UUID runId,
+            @PathVariable UUID id,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
-    ) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return exceptions.decisions(runId, id, page, size);
     }
 
     @PostMapping("/runs/{runId}/exceptions/{id}/decisions")
-    Decision review(@PathVariable UUID runId, @PathVariable UUID id, @Valid @RequestBody ReviewCommand command) {
+    Decision review(
+            @PathVariable UUID runId,
+            @PathVariable UUID id,
+            @Valid @RequestBody ReviewCommand command) {
         return review.decide(runId, id, command);
     }
 
@@ -129,8 +133,7 @@ class WorkspaceController {
     PageResult<AuditEvent> audit(
             @PathVariable UUID runId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "30") @Min(1) @Max(100) int size
-    ) {
+            @RequestParam(defaultValue = "30") @Min(1) @Max(100) int size) {
         return runs.audit(runId, page, size);
     }
 
@@ -147,9 +150,16 @@ class WorkspaceController {
     }
 
     private ResponseEntity<byte[]> attachment(String filename, String digest, byte[] bytes) {
-        String disposition = ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString();
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+        String disposition =
+                ContentDisposition.attachment()
+                        .filename(filename, StandardCharsets.UTF_8)
+                        .build()
+                        .toString();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
-                .header("X-Content-Type-Options", "nosniff").eTag(digest).body(bytes);
+                .header("X-Content-Type-Options", "nosniff")
+                .eTag(digest)
+                .body(bytes);
     }
 }

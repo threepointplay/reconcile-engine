@@ -1,13 +1,10 @@
 package io.reconcile.workspace.processing;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.reconcile.workspace.persistence.Fingerprints;
 import io.reconcile.workspace.processing.ProcessingContract.Artifact;
 import io.reconcile.workspace.processing.ProcessingContract.Received;
 import io.reconcile.workspace.processing.ProcessingContract.Request;
 import io.reconcile.workspace.processing.ProcessingContract.Result;
-import org.springframework.stereotype.Component;
-
 import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,38 +13,87 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Verifies the result envelope, publication evidence, and aggregate conservation.
- * DuckDB owns matching rules. These checks protect Java's import boundary and resolution preconditions.
+ * Verifies the result envelope, publication evidence, and aggregate conservation. DuckDB owns
+ * matching rules. These checks protect Java's import boundary and resolution preconditions.
  */
 @Component
 public class ResultValidator {
 
     private static final Pattern INTEGER = Pattern.compile("-?(0|[1-9][0-9]{0,38})");
-    private static final Set<String> REPORTS = Set.of("summary.csv", "control_totals.csv",
-            "matches.csv", "invoice_status.csv", "exceptions.csv", "review_candidates.csv", "report.html");
-    private static final Set<String> CANDIDATE_CATEGORIES = Set.of("review_candidate", "ambiguous_candidates");
-    private static final Set<String> METRICS = Set.of(
-            "accepted_invoices", "accepted_payments", "ambiguous_records", "confirmed_payments",
-            "duplicate_groups", "duplicate_records", "fully_settled_invoices", "invalid_records",
-            "invoice_count", "overpaid_invoice_groups", "overpaid_payments", "partially_settled_invoices",
-            "payment_count", "unmatched_invoices", "unmatched_payments", "unresolved_payments"
-    );
+    private static final Set<String> REPORTS =
+            Set.of(
+                    "summary.csv",
+                    "control_totals.csv",
+                    "matches.csv",
+                    "invoice_status.csv",
+                    "exceptions.csv",
+                    "review_candidates.csv",
+                    "report.html");
+    private static final Set<String> CANDIDATE_CATEGORIES =
+            Set.of("review_candidate", "ambiguous_candidates");
+    private static final Set<String> UNRESOLVED_PAYMENT_CATEGORIES =
+            Set.of(
+                    "review_candidate",
+                    "ambiguous_candidates",
+                    "missing_reference",
+                    "overpaid_payment",
+                    "invalid_reference",
+                    "invalid_invoice_record",
+                    "ambiguous_invoice_reference",
+                    "currency_mismatch");
+    private static final Set<String> METRICS =
+            Set.of(
+                    "accepted_invoices",
+                    "accepted_payments",
+                    "ambiguous_records",
+                    "confirmed_payments",
+                    "duplicate_groups",
+                    "duplicate_records",
+                    "fully_settled_invoices",
+                    "invalid_records",
+                    "invoice_count",
+                    "overpaid_invoice_groups",
+                    "overpaid_payments",
+                    "partially_settled_invoices",
+                    "payment_count",
+                    "unmatched_invoices",
+                    "unmatched_payments",
+                    "unresolved_payments");
+
+    private final ObjectMapper mapper;
+
+    public ResultValidator(ObjectMapper mapper) {
+        this.mapper = mapper;
+    }
 
     public record Validated(Received received, Map<String, Long> summary) {}
 
     public Validated validate(Request request, Received received) {
         Result result = received.result();
-        require(result != null && result.version() == ProcessingContract.VERSION
-                && request.runId().equals(result.runId()) && request.jobId().equals(result.jobId())
-                && request.invoices().sha256().equals(result.invoiceSha256())
-                && request.payments().sha256().equals(result.paymentSha256())
-                && request.reviewWindowDays() == result.reviewWindowDays()
-                && Objects.equals(request.aiEnabled(), result.aiEnabled()));
-        require(result.summary() != null && result.controlTotals() != null && result.matches() != null
-                && result.invoiceStatus() != null && result.exceptions() != null && result.candidates() != null
-                && result.advisory() != null && result.artifacts() != null);
+        require(
+                result != null
+                        && result.version() == ProcessingContract.VERSION
+                        && request.runId().equals(result.runId())
+                        && request.jobId().equals(result.jobId())
+                        && request.invoices().sha256().equals(result.invoiceSha256())
+                        && request.payments().sha256().equals(result.paymentSha256())
+                        && request.reviewWindowDays() == result.reviewWindowDays()
+                        && Objects.equals(request.aiEnabled(), result.aiEnabled()));
+        require(
+                result.summary() != null
+                        && result.controlTotals() != null
+                        && result.matches() != null
+                        && result.invoiceStatus() != null
+                        && result.exceptions() != null
+                        && result.candidates() != null
+                        && result.advisory() != null
+                        && result.artifacts() != null);
         require(request.aiEnabled() || result.advisory().isEmpty());
 
         Map<String, Long> summary = new HashMap<>();
@@ -68,8 +114,11 @@ public class ResultValidator {
             String currency = currency(match);
             BigInteger amount = money(match, "confirmed_payment_minor");
             JsonNode invoice = invoices.get(invoiceRow);
-            require(matchedPayments.add(paymentRow) && amount.signum() > 0 && invoice != null
-                    && currency.equals(currency(invoice)));
+            require(
+                    matchedPayments.add(paymentRow)
+                            && amount.signum() > 0
+                            && invoice != null
+                            && currency.equals(currency(invoice)));
             amounts.merge(currency, amount, BigInteger::add);
             invoiceAmounts.merge(invoiceRow, amount, BigInteger::add);
         }
@@ -78,28 +127,47 @@ public class ResultValidator {
             BigInteger amount = money(invoice, "invoice_minor");
             BigInteger confirmed = money(invoice, "confirmed_payment_minor");
             BigInteger outstanding = nullableMoney(invoice, "outstanding_minor");
-            require(amount.signum() > 0 && confirmed.signum() >= 0
-                    && confirmed.equals(invoiceAmounts.getOrDefault(entry.getKey(), BigInteger.ZERO)));
+            require(
+                    amount.signum() > 0
+                            && confirmed.signum() >= 0
+                            && confirmed.equals(
+                                    invoiceAmounts.getOrDefault(entry.getKey(), BigInteger.ZERO)));
             if ("overpaid".equals(text(invoice, "status"))) {
-                require(outstanding == null && confirmed.signum() == 0
-                        && money(invoice, "overpayment_minor").signum() > 0);
+                require(
+                        outstanding == null
+                                && confirmed.signum() == 0
+                                && money(invoice, "overpayment_minor").signum() > 0);
             } else {
-                require(outstanding != null && outstanding.signum() >= 0
-                        && amount.equals(confirmed.add(outstanding)));
+                require(
+                        outstanding != null
+                                && outstanding.signum() >= 0
+                                && amount.equals(confirmed.add(outstanding)));
             }
         }
 
-        validateControls(result.controlTotals(), amounts, summary);
         Map<Long, JsonNode> payments = validateExceptions(result.exceptions(), matchedPayments);
-        Map<Long, Set<Long>> eligible = validateCandidates(result.candidates(), payments, invoices, request.reviewWindowDays());
+        Map<String, BigInteger> unresolvedAmounts = new HashMap<>();
+        for (JsonNode payment : payments.values()) {
+            if (UNRESOLVED_PAYMENT_CATEGORIES.contains(text(payment, "category"))) {
+                BigInteger amount = money(payment, "amount_minor");
+                require(amount.signum() > 0);
+                unresolvedAmounts.merge(currency(payment), amount, BigInteger::add);
+            }
+        }
+        validateControls(result.controlTotals(), amounts, unresolvedAmounts, summary);
+        Map<Long, Set<Long>> eligible =
+                validateCandidates(
+                        result.candidates(), payments, invoices, request.reviewWindowDays());
         validateAdvisory(result.advisory(), payments, eligible);
         validateArtifacts(result.artifacts(), request.aiEnabled());
         return new Validated(received, Map.copyOf(summary));
     }
 
     private static void validateControls(
-            List<JsonNode> controls, Map<String, BigInteger> matched, Map<String, Long> summary
-    ) {
+            List<JsonNode> controls,
+            Map<String, BigInteger> matched,
+            Map<String, BigInteger> unresolvedAmounts,
+            Map<String, Long> summary) {
         Set<ControlKey> keys = new HashSet<>();
         Set<String> paymentCurrencies = new HashSet<>();
         long invoiceCount = 0;
@@ -111,28 +179,49 @@ public class ResultValidator {
         for (JsonNode row : controls) {
             String kind = text(row, "record_kind");
             String currency = nullableText(row, "currency");
-            require(Set.of("invoice", "payment").contains(kind) && keys.add(new ControlKey(kind, currency)));
+            require(
+                    Set.of("invoice", "payment").contains(kind)
+                            && keys.add(new ControlKey(kind, currency)));
             BigInteger raw = nullableMoney(row, "raw_minor");
             BigInteger acceptedMinor = money(row, "accepted_minor");
             BigInteger invalidMinor = money(row, "invalid_minor");
             BigInteger duplicateMinor = money(row, "duplicate_minor");
-            require((raw == null ? BigInteger.ZERO : raw).equals(acceptedMinor.add(invalidMinor).add(duplicateMinor)));
+            require(
+                    (raw == null ? BigInteger.ZERO : raw)
+                            .equals(acceptedMinor.add(invalidMinor).add(duplicateMinor)));
 
             long records = nonnegative(row, "raw_records");
             long accepted = nonnegative(row, "accepted_records");
-            require(records == accepted + nonnegative(row, "invalid_records") + nonnegative(row, "duplicate_records"));
-            require(records == nonnegative(row, "raw_quantified_records") + nonnegative(row, "raw_unquantified_records"));
+            require(
+                    records
+                            == accepted
+                                    + nonnegative(row, "invalid_records")
+                                    + nonnegative(row, "duplicate_records"));
+            require(
+                    records
+                            == nonnegative(row, "raw_quantified_records")
+                                    + nonnegative(row, "raw_unquantified_records"));
 
             if (kind.equals("payment")) {
                 BigInteger confirmedMinor = money(row, "confirmed_minor");
                 BigInteger unresolvedMinor = money(row, "unresolved_minor");
                 long confirmedRecords = nonnegative(row, "confirmed_records");
                 long unresolvedRecords = nonnegative(row, "unresolved_records");
-                BigInteger matchedMinor = currency == null ? BigInteger.ZERO
-                        : matched.getOrDefault(currency, BigInteger.ZERO);
-                require(accepted == confirmedRecords + unresolvedRecords
-                        && confirmedMinor.signum() >= 0 && unresolvedMinor.signum() >= 0
-                        && acceptedMinor.equals(confirmedMinor.add(unresolvedMinor)) && confirmedMinor.equals(matchedMinor));
+                BigInteger matchedMinor =
+                        currency == null
+                                ? BigInteger.ZERO
+                                : matched.getOrDefault(currency, BigInteger.ZERO);
+                BigInteger exceptionMinor =
+                        currency == null
+                                ? BigInteger.ZERO
+                                : unresolvedAmounts.getOrDefault(currency, BigInteger.ZERO);
+                require(
+                        accepted == confirmedRecords + unresolvedRecords
+                                && confirmedMinor.signum() >= 0
+                                && unresolvedMinor.signum() >= 0
+                                && acceptedMinor.equals(confirmedMinor.add(unresolvedMinor))
+                                && confirmedMinor.equals(matchedMinor)
+                                && unresolvedMinor.equals(exceptionMinor));
                 paymentCount += records;
                 acceptedPayments += accepted;
                 confirmed += confirmedRecords;
@@ -143,27 +232,38 @@ public class ResultValidator {
                 acceptedInvoices += accepted;
             }
         }
-        require(paymentCurrencies.containsAll(matched.keySet())
-                && invoiceCount == summary.get("invoice_count") && paymentCount == summary.get("payment_count")
-                && acceptedInvoices == summary.get("accepted_invoices") && acceptedPayments == summary.get("accepted_payments")
-                && confirmed == summary.get("confirmed_payments") && unresolved == summary.get("unresolved_payments"));
+        require(
+                paymentCurrencies.containsAll(matched.keySet())
+                        && paymentCurrencies.containsAll(unresolvedAmounts.keySet())
+                        && invoiceCount == summary.get("invoice_count")
+                        && paymentCount == summary.get("payment_count")
+                        && acceptedInvoices == summary.get("accepted_invoices")
+                        && acceptedPayments == summary.get("accepted_payments")
+                        && confirmed == summary.get("confirmed_payments")
+                        && unresolved == summary.get("unresolved_payments"));
     }
 
-    private static Map<Long, JsonNode> validateExceptions(List<JsonNode> rows, Set<Long> matches) {
+    private Map<Long, JsonNode> validateExceptions(List<JsonNode> rows, Set<Long> matches) {
         Map<Long, JsonNode> payments = new HashMap<>();
         Set<Long> invoices = new HashSet<>();
         for (JsonNode row : rows) {
             long line = sourceRow(row, "source_row");
             text(row, "category");
             text(row, "explanation");
-            text(row, "raw_record");
+            JsonNode original = jsonField(row, "raw_record");
+            require(
+                    original.isObject()
+                            && original.path("fields").isObject()
+                            && original.path("extra_fields").isArray());
             nullableText(row, "record_id");
             nullableText(row, "raw_currency");
+            nullableText(row, "currency");
             nullableMoney(row, "amount_minor");
 
             switch (text(row, "record_kind")) {
                 case "invoice" -> require(invoices.add(line));
-                case "payment" -> require(!matches.contains(line) && payments.put(line, row) == null);
+                case "payment" ->
+                        require(!matches.contains(line) && payments.put(line, row) == null);
                 default -> throw ProcessingException.invalidResult();
             }
         }
@@ -171,8 +271,10 @@ public class ResultValidator {
     }
 
     private static Map<Long, Set<Long>> validateCandidates(
-            List<JsonNode> candidates, Map<Long, JsonNode> payments, Map<Long, JsonNode> invoices, int window
-    ) {
+            List<JsonNode> candidates,
+            Map<Long, JsonNode> payments,
+            Map<Long, JsonNode> invoices,
+            int window) {
         Map<Long, Set<Long>> eligible = new HashMap<>();
         for (JsonNode candidate : candidates) {
             long paymentRow = sourceRow(candidate, "payment_source_row");
@@ -181,34 +283,42 @@ public class ResultValidator {
             JsonNode invoice = invoices.get(invoiceRow);
             BigInteger amount = money(candidate, "amount_minor");
             String currency = currency(candidate);
-            require(payment != null && invoice != null && amount.signum() > 0
-                    && amount.bitLength() <= 63
-                    && CANDIDATE_CATEGORIES.contains(text(payment, "category"))
-                    && "unmatched".equals(text(invoice, "status"))
-                    && currency.equals(currency(invoice))
-                    && currency.equals(text(payment, "raw_currency").strip().toUpperCase(java.util.Locale.ROOT))
-                    && text(candidate, "invoice_id").equals(text(invoice, "invoice_id"))
-                    && text(candidate, "payment_id").equals(text(payment, "record_id"))
-                    && amount.equals(money(payment, "amount_minor"))
-                    && amount.equals(money(invoice, "outstanding_minor"))
-                    && nonnegative(candidate, "date_distance_days") <= window
-                    && eligible.computeIfAbsent(paymentRow, ignored -> new HashSet<>()).add(invoiceRow));
+            require(
+                    payment != null
+                            && invoice != null
+                            && amount.signum() > 0
+                            && amount.bitLength() <= 63
+                            && CANDIDATE_CATEGORIES.contains(text(payment, "category"))
+                            && "unmatched".equals(text(invoice, "status"))
+                            && currency.equals(currency(invoice))
+                            && currency.equals(currency(payment))
+                            && nullableText(payment, "normalized_reference") == null
+                            && text(candidate, "invoice_id").equals(text(invoice, "invoice_id"))
+                            && text(candidate, "payment_id").equals(text(payment, "record_id"))
+                            && amount.equals(money(payment, "amount_minor"))
+                            && amount.equals(money(invoice, "outstanding_minor"))
+                            && nonnegative(candidate, "date_distance_days") <= window
+                            && eligible.computeIfAbsent(paymentRow, ignored -> new HashSet<>())
+                                    .add(invoiceRow));
         }
         for (JsonNode candidate : candidates) {
-            require(nonnegative(candidate, "candidate_count") == eligible.get(candidate.get("payment_source_row").longValue()).size());
+            require(
+                    nonnegative(candidate, "candidate_count")
+                            == eligible.get(candidate.get("payment_source_row").longValue())
+                                    .size());
         }
         for (var payment : payments.entrySet()) {
             String category = text(payment.getValue(), "category");
             int count = eligible.getOrDefault(payment.getKey(), Set.of()).size();
-            require(!CANDIDATE_CATEGORIES.contains(category)
-                    || (category.equals("review_candidate") ? count == 1 : count > 1));
+            require(
+                    !CANDIDATE_CATEGORIES.contains(category)
+                            || (category.equals("review_candidate") ? count == 1 : count > 1));
         }
         return eligible;
     }
 
-    private static void validateAdvisory(
-            List<JsonNode> advisory, Map<Long, JsonNode> payments, Map<Long, Set<Long>> eligible
-    ) {
+    private void validateAdvisory(
+            List<JsonNode> advisory, Map<Long, JsonNode> payments, Map<Long, Set<Long>> eligible) {
         Map<Long, Set<Long>> ranks = new HashMap<>();
         for (JsonNode row : advisory) {
             long line = sourceRow(row, "payment_source_row");
@@ -219,15 +329,30 @@ public class ResultValidator {
             require(rank != null);
             Set<Long> paymentRanks = ranks.computeIfAbsent(line, ignored -> new HashSet<>());
             if (rank.isNull()) {
-                require(paymentRanks.isEmpty() && paymentRanks.add(0L)
-                        && row.has("invoice_source_row") && row.get("invoice_source_row").isNull());
+                require(
+                        paymentRanks.isEmpty()
+                                && paymentRanks.add(0L)
+                                && row.has("invoice_source_row")
+                                && row.get("invoice_source_row").isNull());
             } else {
                 long position = nonnegative(row, "rank");
-                require(position > 0 && position <= 8 && !paymentRanks.contains(0L)
-                        && paymentRanks.add(position)
-                        && eligible.getOrDefault(line, Set.of()).contains(sourceRow(row, "invoice_source_row")));
-                text(row, "evidence");
+                require(
+                        position > 0
+                                && position <= 8
+                                && !paymentRanks.contains(0L)
+                                && paymentRanks.add(position)
+                                && eligible.getOrDefault(line, Set.of())
+                                        .contains(sourceRow(row, "invoice_source_row")));
+                require(jsonField(row, "evidence").isArray());
             }
+        }
+    }
+
+    private JsonNode jsonField(JsonNode row, String field) {
+        try {
+            return mapper.readTree(text(row, field));
+        } catch (JacksonException error) {
+            throw ProcessingException.invalidResult();
         }
     }
 
@@ -237,9 +362,12 @@ public class ResultValidator {
             expected.add("ai_review.csv");
         }
         for (Artifact artifact : artifacts) {
-            require(artifact != null && expected.remove(artifact.name())
-                    && artifact.content() != null && artifact.content().length > 0
-                    && Fingerprints.sha256(artifact.content()).equals(artifact.sha256()));
+            require(
+                    artifact != null
+                            && expected.remove(artifact.name())
+                            && artifact.content() != null
+                            && artifact.content().length > 0
+                            && Fingerprints.sha256(artifact.content()).equals(artifact.sha256()));
         }
         require(expected.isEmpty());
     }
@@ -287,8 +415,11 @@ public class ResultValidator {
     private static long nonnegative(JsonNode row, String field) {
         require(row != null && row.isObject());
         JsonNode value = row.path(field);
-        require(value.isIntegralNumber() && value.canConvertToLong() && value.longValue() >= 0
-                && value.longValue() <= Integer.MAX_VALUE);
+        require(
+                value.isIntegralNumber()
+                        && value.canConvertToLong()
+                        && value.longValue() >= 0
+                        && value.longValue() <= Integer.MAX_VALUE);
         return value.longValue();
     }
 

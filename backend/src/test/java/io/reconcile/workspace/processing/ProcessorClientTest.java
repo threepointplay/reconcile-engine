@@ -1,17 +1,16 @@
 package io.reconcile.workspace.processing;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 class ProcessorClientTest {
 
-    private final ProcessorClient client = new ProcessorClient(
-            RestClient.builder(), new ObjectMapper(), "http://127.0.0.1:8090");
+    private final ProcessorClient client =
+            new ProcessorClient(RestClient.builder(), new ObjectMapper(), "http://127.0.0.1:8090");
 
     @Test
     void transportFailureMayRetryAndIntegrityFailureIsTerminal() {
@@ -23,9 +22,14 @@ class ProcessorClientTest {
 
     @Test
     void returnsStructuralInputFailureAsASeparateBusinessFacingCode() {
-        var failure = client.classify(422, bytes("""
+        var failure =
+                client.classify(
+                                422,
+                                bytes(
+                                        """
                 {"code":"INVALID_INPUT","message":"invoices.csv: missing required columns: invoice_id"}
-                """)).failure();
+                """))
+                        .failure();
 
         assertThat(failure.code()).isEqualTo("INVALID_INPUT");
         assertThat(failure.message()).contains("invoice_id");

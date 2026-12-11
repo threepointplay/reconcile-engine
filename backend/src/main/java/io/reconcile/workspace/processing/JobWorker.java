@@ -3,17 +3,16 @@ package io.reconcile.workspace.processing;
 import io.reconcile.workspace.processing.JobQueue.Claim;
 import io.reconcile.workspace.processing.ProcessingContract.Failure;
 import jakarta.annotation.PreDestroy;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 
 /** Bounded worker dispatcher. PostgreSQL remains the only durable queue. */
 @Component
@@ -30,9 +29,11 @@ class JobWorker {
     private final Semaphore capacity;
 
     JobWorker(
-            JobQueue jobs, ProcessorClient client, ResultValidator validator, ResultPublisher publisher,
-            @Value("${reconcile.worker-count}") int workerCount
-    ) {
+            JobQueue jobs,
+            ProcessorClient client,
+            ResultValidator validator,
+            ResultPublisher publisher,
+            @Value("${reconcile.worker-count}") int workerCount) {
         if (workerCount < 1 || workerCount > 8) {
             throw new IllegalArgumentException("Set RECONCILE_WORKERS between 1 and 8.");
         }
@@ -40,7 +41,12 @@ class JobWorker {
         this.client = client;
         this.validator = validator;
         this.publisher = publisher;
-        this.workers = Executors.newFixedThreadPool(workerCount, Thread.ofPlatform().name("reconcile-job-", 1).factory());
+        // A worker stuck in network I/O can outlive the graceful wait. Its lease remains
+        // recoverable.
+        this.workers =
+                Executors.newFixedThreadPool(
+                        workerCount,
+                        Thread.ofPlatform().daemon().name("reconcile-job-", 1).factory());
         this.capacity = new Semaphore(workerCount);
     }
 
@@ -69,29 +75,43 @@ class JobWorker {
             var request = jobs.request(claim);
             var result = validator.validate(request, client.process(request));
             boolean published = publisher.publish(claim, result);
-            LOG.atInfo().addKeyValue("jobId", claim.jobId()).addKeyValue("runId", claim.runId())
-                    .addKeyValue("attempt", claim.attempt()).addKeyValue("published", published)
+            LOG.atInfo()
+                    .addKeyValue("jobId", claim.jobId())
+                    .addKeyValue("runId", claim.runId())
+                    .addKeyValue("attempt", claim.attempt())
+                    .addKeyValue("published", published)
                     .log("reconciliation_attempt_finished");
         } catch (ProcessingException error) {
             recordFailure(claim, error.failure());
         } catch (RuntimeException error) {
-            LOG.atError().addKeyValue("jobId", claim.jobId()).addKeyValue("runId", claim.runId())
-                    .addKeyValue("failureType", error.getClass().getSimpleName()).log("reconciliation_worker_error");
-            recordFailure(claim, new Failure("WORKER_FAILURE", "The workspace could not publish the result.", true));
+            LOG.atError()
+                    .addKeyValue("jobId", claim.jobId())
+                    .addKeyValue("runId", claim.runId())
+                    .addKeyValue("failureType", error.getClass().getSimpleName())
+                    .log("reconciliation_worker_error");
+            recordFailure(
+                    claim,
+                    new Failure(
+                            "WORKER_FAILURE", "The workspace could not publish the result.", true));
         } finally {
             capacity.release();
         }
     }
 
     private void recordFailure(Claim claim, Failure failure) {
-        LOG.atWarn().addKeyValue("jobId", claim.jobId()).addKeyValue("runId", claim.runId())
-                .addKeyValue("attempt", claim.attempt()).addKeyValue("code", failure.code())
+        LOG.atWarn()
+                .addKeyValue("jobId", claim.jobId())
+                .addKeyValue("runId", claim.runId())
+                .addKeyValue("attempt", claim.attempt())
+                .addKeyValue("code", failure.code())
                 .log("reconciliation_attempt_failed");
         try {
             jobs.fail(claim, failure);
         } catch (RuntimeException error) {
-            LOG.atError().addKeyValue("jobId", claim.jobId())
-                    .addKeyValue("failureType", error.getClass().getSimpleName()).log("reconciliation_lease_left_for_recovery");
+            LOG.atError()
+                    .addKeyValue("jobId", claim.jobId())
+                    .addKeyValue("failureType", error.getClass().getSimpleName())
+                    .log("reconciliation_lease_left_for_recovery");
         }
     }
 

@@ -17,6 +17,7 @@ public class ProcessingException extends RuntimeException {
     }
 
     static ProcessingException invalidResult() {
-        return new ProcessingException("INVALID_RESULT", "The processor returned an invalid result.", false);
+        return new ProcessingException(
+                "INVALID_RESULT", "The processor returned an invalid result.", false);
     }
 }

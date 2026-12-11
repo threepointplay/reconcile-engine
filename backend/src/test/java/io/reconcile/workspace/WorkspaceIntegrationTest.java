@@ -1,5 +1,13 @@
 package io.reconcile.workspace;
 
+import static io.reconcile.workspace.api.ApiModels.RecordKind.payment;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
 import io.reconcile.workspace.api.ApiException;
 import io.reconcile.workspace.api.ApiModels.Decision;
 import io.reconcile.workspace.api.ApiModels.JobStatus;
@@ -18,22 +26,6 @@ import io.reconcile.workspace.review.ExceptionQueries;
 import io.reconcile.workspace.review.ReviewService;
 import io.reconcile.workspace.runs.RunQueries;
 import io.reconcile.workspace.runs.RunSubmission;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
-
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Optional;
@@ -43,14 +35,21 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
-
-import static io.reconcile.workspace.api.ApiModels.RecordKind.payment;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(properties = "reconcile.worker-enabled=false")
 @AutoConfigureMockMvc
@@ -58,16 +57,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class WorkspaceIntegrationTest {
 
     private static final String SCHEMA = "test_" + UUID.randomUUID().toString().replace("-", "");
-    private static final String INVOICES = """
+    private static final String INVOICES =
+            """
             invoice_id,customer_id,invoice_date,amount,currency
             INV-1,C-1,2026-01-01,15.00,CAD
             """;
-    private static final String PAYMENTS = """
+    private static final String PAYMENTS =
+            """
             payment_id,invoice_reference,payment_date,amount,currency,customer_id
             PAY-1,,2026-01-02,15.00,CAD,C-1
             PAY-2,,2026-01-03,15.00,CAD,C-1
             """;
-    private static PostgreSQLContainer<?> container;
+    private static PostgreSQLContainer container;
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mvc;
@@ -81,25 +82,42 @@ class WorkspaceIntegrationTest {
     @Autowired private ReviewService review;
 
     static boolean hasDatabase() {
-        return System.getenv("RECONCILE_TEST_DB_URL") != null || DockerClientFactory.instance().isDockerAvailable();
+        return System.getenv("RECONCILE_TEST_DB_URL") != null
+                || "true".equals(System.getenv("RECONCILE_TEST_REQUIRE_POSTGRES"))
+                || DockerClientFactory.instance().isDockerAvailable();
     }
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
         String external = System.getenv("RECONCILE_TEST_DB_URL");
         if (external == null) {
-            container = new PostgreSQLContainer<>("postgres:17.9-alpine");
+            container = new PostgreSQLContainer("postgres:17.9-alpine");
             container.start();
         }
         String url = external == null ? container.getJdbcUrl() : external;
-        properties.add("spring.datasource.url", () -> url + (url.contains("?") ? "&" : "?") + "currentSchema=" + SCHEMA);
+        properties.add(
+                "spring.datasource.url",
+                () -> url + (url.contains("?") ? "&" : "?") + "currentSchema=" + SCHEMA);
         properties.add("spring.flyway.schemas", () -> SCHEMA);
-        properties.add("spring.datasource.username", () -> external == null ? container.getUsername()
-                : System.getenv().getOrDefault("RECONCILE_TEST_DB_USER", "reconcile"));
-        properties.add("spring.datasource.password", () -> external == null ? container.getPassword()
-                : System.getenv().getOrDefault("RECONCILE_TEST_DB_PASSWORD", ""));
-        properties.add("reconcile.processor-url", () ->
-                System.getenv().getOrDefault("RECONCILE_TEST_PROCESSOR_URL", "http://127.0.0.1:8090"));
+        properties.add(
+                "spring.datasource.username",
+                () ->
+                        external == null
+                                ? container.getUsername()
+                                : System.getenv()
+                                        .getOrDefault("RECONCILE_TEST_DB_USER", "reconcile"));
+        properties.add(
+                "spring.datasource.password",
+                () ->
+                        external == null
+                                ? container.getPassword()
+                                : System.getenv().getOrDefault("RECONCILE_TEST_DB_PASSWORD", ""));
+        properties.add(
+                "reconcile.processor-url",
+                () ->
+                        System.getenv()
+                                .getOrDefault(
+                                        "RECONCILE_TEST_PROCESSOR_URL", "http://127.0.0.1:8090"));
     }
 
     @BeforeEach
@@ -119,15 +137,27 @@ class WorkspaceIntegrationTest {
         UUID key = UUID.randomUUID();
         UUID run = submit(key);
         assertThat(submit(key)).isEqualTo(run);
-        assertThatThrownBy(() -> submission.submit(key, source("invoices", INVOICES),
-                source("payments", PAYMENTS + "\n"), 7, false))
-                .isInstanceOf(ApiException.class).hasMessageContaining("different inputs");
+        assertThatThrownBy(
+                        () ->
+                                submission.submit(
+                                        key,
+                                        source("invoices", INVOICES),
+                                        source("payments", PAYMENTS + "\n"),
+                                        7,
+                                        false))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("different inputs");
 
         mvc.perform(get("/api/v1/runs/{runId}", run))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.run.status").value("QUEUED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.status").value("QUEUED"))
                 .andExpect(jsonPath("$.inputs[0].filename").value("invoices.csv"));
         mvc.perform(get("/api/v1/runs/{runId}/summary", run))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RESULT_PENDING"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULT_PENDING"));
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/runs'].post").exists());
         mvc.perform(multipart("/api/v1/runs").file(source("invoices", INVOICES)))
                 .andExpect(status().isBadRequest());
         assertThat(runs.audit(run, 0, 10).items()).hasSize(1);
@@ -183,18 +213,26 @@ class WorkspaceIntegrationTest {
         assertThat(publisher.publish(claim, result)).isFalse();
         assertThat(runs.detail(run).exceptionCount()).isEqualTo(3);
         assertThat(runs.detail(run).resultSha256()).isEqualTo(response.sha256());
-        assertThat(exceptions.list(run, "PAY-2", "review_candidate", null, payment, 0, 5).items()).hasSize(1);
+        assertThat(exceptions.list(run, "PAY-2", "review_candidate", null, payment, 0, 5).items())
+                .hasSize(1);
         var report = runs.export(run, "report.html");
         assertThat(Fingerprints.sha256(report.content())).isEqualTo(report.sha256());
 
-        UUID invalid = submission.submit(UUID.randomUUID(), source("invoices", "wrong_header\n"),
-                source("payments", PAYMENTS), 7, false);
+        UUID invalid =
+                submission.submit(
+                        UUID.randomUUID(),
+                        source("invoices", "wrong_header\n"),
+                        source("payments", PAYMENTS),
+                        7,
+                        false);
         Claim invalidJob = jobs.claim().orElseThrow();
         assertThatThrownBy(() -> processor.process(jobs.request(invalidJob)))
-                .isInstanceOfSatisfying(ProcessingException.class, error -> {
-                    assertThat(error.failure().code()).isEqualTo("INVALID_INPUT");
-                    jobs.fail(invalidJob, error.failure());
-                });
+                .isInstanceOfSatisfying(
+                        ProcessingException.class,
+                        error -> {
+                            assertThat(error.failure().code()).isEqualTo("INVALID_INPUT");
+                            jobs.fail(invalidJob, error.failure());
+                        });
         assertThat(runs.required(invalid).status()).isEqualTo(JobStatus.FAILED);
         assertThat(runs.detail(invalid).artifacts()).isEmpty();
     }
@@ -206,9 +244,11 @@ class WorkspaceIntegrationTest {
         Claim first = jobs.claim().orElseThrow();
         var request = jobs.request(first);
         var received = processor.process(request);
-        var invalid = validator.validate(request, new Received(received.result(), "invalid-digest"));
+        var invalid =
+                validator.validate(request, new Received(received.result(), "invalid-digest"));
 
-        assertThatThrownBy(() -> publisher.publish(first, invalid)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> publisher.publish(first, invalid))
+                .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(runs.required(run).status()).isEqualTo(JobStatus.RUNNING);
         assertThat(runs.detail(run).artifacts()).isEmpty();
 
@@ -219,51 +259,73 @@ class WorkspaceIntegrationTest {
     }
 
     @Test
-    void concurrentExactSettlementsAllowOneInvoiceClaimAndLeaveOriginalControlsIntact() throws Exception {
+    void concurrentExactSettlementsAllowOneInvoiceClaimAndLeaveOriginalControlsIntact()
+            throws Exception {
         requireProcessor();
         UUID run = completed();
         var payments = exceptions.list(run, "", null, null, payment, 0, 10).items();
         UUID first = payments.get(0).id();
         UUID second = payments.get(1).id();
 
-        var outcomes = race(
-                () -> reviewOutcome(run, first, command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L)),
-                () -> reviewOutcome(run, second, command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L))
-        );
+        var outcomes =
+                race(
+                        () ->
+                                reviewOutcome(
+                                        run, first, command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L)),
+                        () ->
+                                reviewOutcome(
+                                        run,
+                                        second,
+                                        command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L)));
 
         assertThat(outcomes).containsExactlyInAnyOrder("APPLIED", "ALLOCATION_CONFLICT");
         var summary = runs.summary(run);
-        var control = summary.controls().stream().filter(row -> row.kind() == payment).findFirst().orElseThrow();
+        var control =
+                summary.controls().stream()
+                        .filter(row -> row.kind() == payment)
+                        .findFirst()
+                        .orElseThrow();
         assertThat(control.acceptedMinor()).isEqualTo("3000");
         assertThat(control.confirmedMinor()).isEqualTo("1500");
         assertThat(control.unresolvedMinor()).isEqualTo("1500");
         assertThat(control.originalUnresolvedMinor()).isEqualTo("3000");
         assertThat(summary.financialResolutions()).isEqualTo(1);
-        long decisions = exceptions.decisions(run, first, 0, 10).total()
-                + exceptions.decisions(run, second, 0, 10).total();
+        long decisions =
+                exceptions.decisions(run, first, 0, 10).total()
+                        + exceptions.decisions(run, second, 0, 10).total();
         assertThat(decisions).isEqualTo(1);
-        assertThat(runs.audit(run, 0, 10).items()).filteredOn(event -> event.resolutionId() != null).hasSize(1);
+        assertThat(runs.audit(run, 0, 10).items())
+                .filteredOn(event -> event.resolutionId() != null)
+                .hasSize(1);
     }
 
     @Test
-    void reviewReplayIsIdempotentAndConcurrentVersionChecksDoNotOverwriteDecisions() throws Exception {
+    void reviewReplayIsIdempotentAndConcurrentVersionChecksDoNotOverwriteDecisions()
+            throws Exception {
         requireProcessor();
         UUID run = completed();
-        UUID exception = exceptions.list(run, "PAY-1", null, null, payment, 0, 10).items().getFirst().id();
+        UUID exception =
+                exceptions.list(run, "PAY-1", null, null, payment, 0, 10).items().getFirst().id();
         var note = command(ReviewAction.NOTE, 0, null);
         var defer = command(ReviewAction.DEFER, 0, null);
-        var outcomes = race(() -> reviewOutcome(run, exception, note), () -> reviewOutcome(run, exception, defer));
+        var outcomes =
+                race(
+                        () -> reviewOutcome(run, exception, note),
+                        () -> reviewOutcome(run, exception, defer));
 
         assertThat(outcomes).containsExactlyInAnyOrder("APPLIED", "STALE_REVIEW");
         Decision prior = exceptions.decisions(run, exception, 0, 10).items().getFirst();
-        assertThat(review.decide(run, exception, prior.action() == note.action() ? note : defer)).isEqualTo(prior);
+        assertThat(review.decide(run, exception, prior.action() == note.action() ? note : defer))
+                .isEqualTo(prior);
         assertThat(exceptions.decisions(run, exception, 0, 10).total()).isEqualTo(1);
-        assertThatThrownBy(() -> exceptions.detail(UUID.randomUUID(), exception)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> exceptions.detail(UUID.randomUUID(), exception))
+                .isInstanceOf(ApiException.class);
         assertThat(runs.summary(run).financialResolutions()).isZero();
     }
 
     private static void requireProcessor() {
-        assumeTrue(System.getenv("RECONCILE_TEST_PROCESSOR_URL") != null,
+        assumeTrue(
+                System.getenv("RECONCILE_TEST_PROCESSOR_URL") != null,
                 "Set RECONCILE_TEST_PROCESSOR_URL to run cross-language tests");
     }
 
@@ -271,26 +333,38 @@ class WorkspaceIntegrationTest {
         UUID run = submit(UUID.randomUUID());
         Claim claim = jobs.claim().orElseThrow();
         var request = jobs.request(claim);
-        assertThat(publisher.publish(claim, validator.validate(request, processor.process(request)))).isTrue();
+        assertThat(
+                        publisher.publish(
+                                claim, validator.validate(request, processor.process(request))))
+                .isTrue();
         return run;
     }
 
     private UUID submit(UUID key) {
-        return submission.submit(key, source("invoices", INVOICES), source("payments", PAYMENTS), 7, false);
+        return submission.submit(
+                key, source("invoices", INVOICES), source("payments", PAYMENTS), 7, false);
     }
 
     private static MockMultipartFile source(String name, String text) {
-        return new MockMultipartFile(name, name + ".csv", "text/csv", text.getBytes(StandardCharsets.UTF_8));
+        return new MockMultipartFile(
+                name, name + ".csv", "text/csv", text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void expire(Claim job) {
-        jdbc.update("UPDATE processing_job SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?",
+        jdbc.update(
+                "UPDATE processing_job SET lease_until = clock_timestamp() - interval '1 second' WHERE id = ?",
                 job.jobId());
         jobs.recoverExpired();
     }
 
     private static ReviewCommand command(ReviewAction action, int version, Long line) {
-        return new ReviewCommand(UUID.randomUUID(), action, version, "ops-reviewer", "Verified source evidence.", line);
+        return new ReviewCommand(
+                UUID.randomUUID(),
+                action,
+                version,
+                "ops-reviewer",
+                "Verified source evidence.",
+                line);
     }
 
     private String reviewOutcome(UUID run, UUID id, ReviewCommand command) {
@@ -305,10 +379,21 @@ class WorkspaceIntegrationTest {
     private static <T> Collection<T> race(Supplier<T> left, Supplier<T> right) throws Exception {
         var start = new CountDownLatch(1);
         try (var threads = Executors.newFixedThreadPool(2)) {
-            Future<T> first = threads.submit(() -> { start.await(); return left.get(); });
-            Future<T> second = threads.submit(() -> { start.await(); return right.get(); });
+            Future<T> first =
+                    threads.submit(
+                            () -> {
+                                start.await();
+                                return left.get();
+                            });
+            Future<T> second =
+                    threads.submit(
+                            () -> {
+                                start.await();
+                                return right.get();
+                            });
             start.countDown();
-            return java.util.List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+            return java.util.List.of(
+                    first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
         }
     }
 }

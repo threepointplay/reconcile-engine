@@ -8,7 +8,7 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 from wsgiref.types import StartResponse, WSGIEnvironment
 
@@ -56,6 +56,20 @@ def _records(table: Table) -> list[dict[str, object]]:
         }
         for row in table.records()
     ]
+
+
+def _exceptions(
+    table: Table, invoices: tuple[SourceRow, ...], payments: tuple[SourceRow, ...]
+) -> list[dict[str, object]]:
+    # Export the engine's normalized currency alongside the original CSV value.
+    source_rows = {(row.record_kind, row.source_row): row for row in (*invoices, *payments)}
+    exceptions = _records(table)
+    for record in exceptions:
+        key = (cast(RecordKind, record["record_kind"]), cast(int, record["source_row"]))
+        source = source_rows[key]
+        record["currency"] = source.currency
+        record["event_date"] = source.event_date
+    return exceptions
 
 
 def process(document: dict[str, Any]) -> dict[str, object]:
@@ -117,7 +131,7 @@ def process(document: dict[str, Any]) -> dict[str, object]:
         "controlTotals": _records(result.control_totals),
         "matches": _records(result.matches),
         "invoiceStatus": _records(result.invoice_status),
-        "exceptions": _records(result.exceptions),
+        "exceptions": _exceptions(result.exceptions, invoices, payments),
         "candidates": _records(result.review_candidates),
         "advisory": _records(advisory) if advisory is not None else [],
         "artifacts": artifacts,
@@ -151,7 +165,7 @@ def application(environ: WSGIEnvironment, start: StartResponse) -> list[bytes]:
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         return _respond(start, "400 Bad Request", {"code": "INVALID_CONTRACT"})
     except (IntegrityError, duckdb.Error, OSError, TemplateError) as exc:
-        # Parser and SQL errors can include source values. Log only the class and run ID.
+        # Parser and SQL errors can include source values. Java logs the run and job IDs.
         LOGGER.error("processing_failure type=%s", type(exc).__name__)
         code = "INTEGRITY_FAILURE" if isinstance(exc, IntegrityError) else "PROCESSOR_FAILURE"
         return _respond(start, "500 Internal Server Error", {"code": code})

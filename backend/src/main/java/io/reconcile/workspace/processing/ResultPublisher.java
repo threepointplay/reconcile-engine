@@ -1,18 +1,17 @@
 package io.reconcile.workspace.processing;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.reconcile.workspace.persistence.AuditLog;
 import io.reconcile.workspace.persistence.DatabaseJson;
 import io.reconcile.workspace.processing.JobQueue.Claim;
 import io.reconcile.workspace.processing.ResultValidator.Validated;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import tools.jackson.databind.JsonNode;
 
 /** Publishes an accepted processor response as a single, immutable application snapshot. */
 @Service
@@ -25,7 +24,8 @@ public class ResultPublisher {
     private final DatabaseJson json;
     private final AuditLog audit;
 
-    public ResultPublisher(JdbcClient jdbc, JdbcTemplate batches, DatabaseJson json, AuditLog audit) {
+    public ResultPublisher(
+            JdbcClient jdbc, JdbcTemplate batches, DatabaseJson json, AuditLog audit) {
         this.jdbc = jdbc;
         this.batches = batches;
         this.json = json;
@@ -40,12 +40,18 @@ public class ResultPublisher {
      */
     @Transactional
     public boolean publish(Claim job, Validated validated) {
-        int owned = jdbc.sql("""
+        int owned =
+                jdbc.sql(
+                                """
                 UPDATE processing_job
                 SET status = 'COMPLETED', finished_at = clock_timestamp(), lease_token = NULL, lease_until = NULL
                 WHERE id = :id AND run_id = :run AND lease_token = :token
                   AND status = 'RUNNING' AND lease_until > clock_timestamp()
-                """).param("id", job.jobId()).param("run", job.runId()).param("token", job.token()).update();
+                """)
+                        .param("id", job.jobId())
+                        .param("run", job.runId())
+                        .param("token", job.token())
+                        .update();
         if (owned == 0) {
             return false;
         }
@@ -53,21 +59,30 @@ public class ResultPublisher {
         UUID runId = job.runId();
         var response = validated.received();
         var result = response.result();
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                 INSERT INTO result_snapshot (run_id, version, sha256, summary, controls, matches, invoices)
                 VALUES (:run, :version, :hash, CAST(:summary AS jsonb), CAST(:controls AS jsonb),
                         CAST(:matches AS jsonb), CAST(:invoices AS jsonb))
                 """)
-                .param("run", runId).param("version", result.version()).param("hash", response.sha256())
-                .param("summary", json.write(validated.summary())).param("controls", json.write(result.controlTotals()))
-                .param("matches", json.write(result.matches())).param("invoices", json.write(result.invoiceStatus()))
+                .param("run", runId)
+                .param("version", result.version())
+                .param("hash", response.sha256())
+                .param("summary", json.write(validated.summary()))
+                .param("controls", json.write(result.controlTotals()))
+                .param("matches", json.write(result.matches()))
+                .param("invoices", json.write(result.invoiceStatus()))
                 .update();
 
         Map<Long, UUID> paymentExceptions = new HashMap<>();
-        batches.batchUpdate("""
+        batches.batchUpdate(
+                """
                 INSERT INTO exception_record (id, run_id, kind, source_row, record_id, category, payload)
                 VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
-                """, result.exceptions(), BATCH_SIZE, (statement, row) -> {
+                """,
+                result.exceptions(),
+                BATCH_SIZE,
+                (statement, row) -> {
                     UUID exceptionId = UUID.randomUUID();
                     String kind = row.get("record_kind").textValue();
                     long line = row.get("source_row").longValue();
@@ -88,26 +103,37 @@ public class ResultPublisher {
         for (JsonNode invoice : result.invoiceStatus()) {
             invoices.put(invoice.get("source_row").longValue(), invoice);
         }
-        batches.batchUpdate("""
+        batches.batchUpdate(
+                """
                 INSERT INTO candidate_evidence
                     (run_id, exception_id, invoice_source_row, currency, amount_minor, payload)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb))
-                """, result.candidates(), BATCH_SIZE, (statement, row) -> {
+                """,
+                result.candidates(),
+                BATCH_SIZE,
+                (statement, row) -> {
                     long line = row.get("invoice_source_row").longValue();
                     statement.setObject(1, runId);
-                    statement.setObject(2, paymentExceptions.get(row.get("payment_source_row").longValue()));
+                    statement.setObject(
+                            2, paymentExceptions.get(row.get("payment_source_row").longValue()));
                     statement.setLong(3, line);
                     statement.setString(4, row.get("currency").textValue());
                     statement.setLong(5, Long.parseLong(row.get("amount_minor").textValue()));
-                    statement.setString(6, json.write(Map.of("evidence", row, "invoice", invoices.get(line))));
+                    statement.setString(
+                            6, json.write(Map.of("evidence", row, "invoice", invoices.get(line))));
                 });
 
-        batches.batchUpdate("""
+        batches.batchUpdate(
+                """
                 INSERT INTO ai_advisory (run_id, exception_id, rank, invoice_source_row, payload)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb))
-                """, result.advisory(), BATCH_SIZE, (statement, row) -> {
+                """,
+                result.advisory(),
+                BATCH_SIZE,
+                (statement, row) -> {
                     statement.setObject(1, runId);
-                    statement.setObject(2, paymentExceptions.get(row.get("payment_source_row").longValue()));
+                    statement.setObject(
+                            2, paymentExceptions.get(row.get("payment_source_row").longValue()));
                     statement.setInt(3, row.get("rank").asInt(0));
                     JsonNode invoiceLine = row.get("invoice_source_row");
                     statement.setObject(4, invoiceLine.isNull() ? null : invoiceLine.longValue());
@@ -115,15 +141,32 @@ public class ResultPublisher {
                 });
 
         for (var artifact : result.artifacts()) {
-            jdbc.sql("""
+            jdbc.sql(
+                            """
                     INSERT INTO run_artifact (run_id, filename, sha256, content)
                     VALUES (:run, :name, :hash, :content)
-                    """).param("run", runId).param("name", artifact.name())
-                    .param("hash", artifact.sha256()).param("content", artifact.content()).update();
+                    """)
+                    .param("run", runId)
+                    .param("name", artifact.name())
+                    .param("hash", artifact.sha256())
+                    .param("content", artifact.content())
+                    .update();
         }
-        audit.append(runId, null, null, "worker", "JOB_COMPLETED",
-                Map.of("jobId", job.jobId(), "attempt", job.attempt(),
-                        "resultSha256", response.sha256(), "exceptions", result.exceptions().size()));
+        audit.append(
+                runId,
+                null,
+                null,
+                "worker",
+                "JOB_COMPLETED",
+                Map.of(
+                        "jobId",
+                        job.jobId(),
+                        "attempt",
+                        job.attempt(),
+                        "resultSha256",
+                        response.sha256(),
+                        "exceptions",
+                        result.exceptions().size()));
         return true;
     }
 }
