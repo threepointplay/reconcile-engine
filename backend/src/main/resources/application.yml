@@ -1,0 +1,36 @@
+server:
+  address: ${RECONCILE_BIND:127.0.0.1}
+  shutdown: graceful
+  error:
+    include-message: never
+spring:
+  application:
+    name: reconcile-workspace
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${RECONCILE_DB_URL:jdbc:postgresql://localhost:5432/reconcile}
+    username: ${RECONCILE_DB_USER:reconcile}
+    password: ${RECONCILE_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+  servlet:
+    multipart:
+      max-file-size: 2097152B
+      max-request-size: 4400000B
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+logging:
+  structured:
+    format:
+      console: ${RECONCILE_LOG_FORMAT:}
+reconcile:
+  processor-url: ${RECONCILE_PROCESSOR_URL:http://127.0.0.1:8090}
+  worker-count: ${RECONCILE_WORKERS:2}
+  poll-millis: ${RECONCILE_POLL_MILLIS:1000}
+  worker-enabled: ${RECONCILE_WORKER_ENABLED:true}

@@ -9,3 +9,10 @@ __pycache__/
 build/
 dist/
 /reports/
+/backend/target/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.angular/
+/frontend/playwright-report/
+/frontend/test-results/
+/.env
