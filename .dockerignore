@@ -1,0 +1,8 @@
+*
+!src/
+!src/**
+!deploy/
+!deploy/processor.Dockerfile
+!deploy/processor-requirements.txt
+**/__pycache__/
+**/*.pyc
