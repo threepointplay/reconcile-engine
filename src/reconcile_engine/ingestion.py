@@ -1,4 +1,6 @@
 import csv
+import io
+import itertools
 import json
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -20,6 +22,23 @@ def read_csv(path: Path, kind: RecordKind) -> tuple[SourceRow, ...]:
             return tuple(_read_rows(file, str(path), kind))
     except (OSError, UnicodeError, csv.Error) as exc:
         raise InputError(f"{path}: cannot read CSV: {exc}") from exc
+
+
+def read_csv_bytes(
+    payload: bytes, source: str, kind: RecordKind, max_records: int
+) -> tuple[SourceRow, ...]:
+    """Use the CLI parser with stable logical provenance and a workspace record bound."""
+    try:
+        decoded = payload.decode("utf-8-sig")
+        if "\x00" in decoded:
+            raise InputError(f"{source}: CSV contains a NUL character")
+        with io.StringIO(decoded, newline="") as file:
+            rows = tuple(itertools.islice(_read_rows(file, source, kind), max_records + 1))
+    except (UnicodeError, csv.Error) as exc:
+        raise InputError(f"{source}: cannot read CSV") from exc
+    if len(rows) > max_records:
+        raise InputError(f"{source}: exceeds the workspace limit of {max_records} records")
+    return rows
 
 
 def _read_rows(lines: Iterable[str], source: str, kind: RecordKind) -> Iterator[SourceRow]:
