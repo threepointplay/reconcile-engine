@@ -34,7 +34,9 @@ invoice_coverage AS (
 eligible_groups AS (
     SELECT i.source_row, count(*) AS payment_count, sum(p.amount_minor) AS linked_minor
     FROM accepted_invoices i
-    INNER JOIN accepted_payments p ON i.identifier = p.reference_key AND i.currency = p.currency
+    INNER JOIN accepted_payments p
+        ON i.identifier = p.reference_key AND i.currency = p.currency
+        AND (p.customer_key IS NULL OR p.customer_key = i.customer_key)
     GROUP BY i.source_row
 ),
 confirmed_groups AS (
@@ -89,6 +91,7 @@ LEFT JOIN accepted_payments p ON c.payment_source_row = p.source_row
 LEFT JOIN accepted_invoices i ON c.invoice_source_row = i.source_row
 WHERE i.source_row IS NULL OR p.source_row IS NULL OR p.reference_key IS NULL
     OR p.reference_key IS DISTINCT FROM i.identifier OR p.currency IS DISTINCT FROM i.currency
+    OR (p.customer_key IS NOT NULL AND p.customer_key IS DISTINCT FROM i.customer_key)
     OR c.payment_minor IS DISTINCT FROM p.amount_minor
 UNION ALL
 SELECT 'unresolved amount', u.payment_source_row::VARCHAR

@@ -15,6 +15,8 @@ SELECT
         WHEN d.row_count > 1 THEN 'ambiguous_invoice_reference'
         WHEN d.disposition = 'invalid' THEN 'invalid_invoice_record'
         WHEN p.currency <> i.currency THEN 'currency_mismatch'
+        -- A missing payment customer still permits an otherwise eligible link.
+        WHEN p.customer_key <> i.customer_key THEN 'customer_mismatch'
         ELSE 'linked'
     END AS route
 FROM accepted_payments p

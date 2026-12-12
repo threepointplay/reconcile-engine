@@ -6,7 +6,15 @@ from typing import cast
 
 import duckdb
 
-from .domain import Cell, IntegrityError, ReconciliationResult, Settings, SourceRow, Table
+from .domain import (
+    Cell,
+    InputError,
+    IntegrityError,
+    ReconciliationResult,
+    Settings,
+    SourceRow,
+    Table,
+)
 
 DEFAULT_SETTINGS = Settings()
 
@@ -15,16 +23,15 @@ def reconcile(
     invoices: tuple[SourceRow, ...],
     payments: tuple[SourceRow, ...],
     settings: Settings = DEFAULT_SETTINGS,
+    *,
+    candidate_limit: int | None = None,
 ) -> ReconciliationResult:
     """Return stable, audited output tables from two validated source batches."""
     with duckdb.connect(config={"threads": "1"}) as db:
         _stage(db, invoices + payments)
         db.execute("CREATE TEMP TABLE settlements AS " + _sql("settlements"))
         db.execute(_sql("outcomes"))
-        db.execute(
-            "CREATE TEMP TABLE review_candidates AS " + _sql("candidates"),
-            {"review_window_days": settings.review_window_days},
-        )
+        _stage_candidates(db, settings, candidate_limit)
         db.execute(_sql("audit"))
         _verify(db)
         db.execute(_sql("reports"))
@@ -78,6 +85,18 @@ def _verify(db: duckdb.DuckDBPyConnection) -> None:
     if failure is not None:
         check_name, key = failure
         raise IntegrityError(f"{check_name} failed for {key}")
+
+
+def _stage_candidates(db: duckdb.DuckDBPyConnection, settings: Settings, limit: int | None) -> None:
+    # Bound the join before computing window counts, since common amounts can fan out.
+    parameters = {"review_window_days": settings.review_window_days}
+    query = _sql("candidates")
+    if limit is not None:
+        parameters["candidate_limit"] = limit + 1
+        query = query.replace("-- workspace limit", "LIMIT $candidate_limit")
+    result = db.execute("CREATE TEMP TABLE review_candidates AS " + query, parameters).fetchone()
+    if limit is not None and result is not None and result[0] > limit:
+        raise InputError("Candidate count exceeds the workspace limit. Narrow the review window.")
 
 
 def _table(db: duckdb.DuckDBPyConnection, query: str) -> Table:

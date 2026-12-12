@@ -1,0 +1,69 @@
+name: reconcile-v3
+
+services:
+  database:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_DB: reconcile
+      POSTGRES_USER: reconcile
+      POSTGRES_PASSWORD: ${RECONCILE_DB_PASSWORD:-reconcile-local}
+    volumes:
+      - workspace-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconcile -d reconcile"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  processor:
+    build:
+      context: .
+      dockerfile: deploy/processor.Dockerfile
+    environment:
+      RECONCILE_AI_ENDPOINT: ${RECONCILE_AI_ENDPOINT:-}
+      RECONCILE_AI_MODEL: ${RECONCILE_AI_MODEL:-}
+      RECONCILE_AI_API_KEY: ${RECONCILE_AI_API_KEY:-}
+      RECONCILE_AI_TIMEOUT: ${RECONCILE_AI_TIMEOUT:-15}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8090/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    stop_grace_period: 20s
+
+  backend:
+    build: ./backend
+    environment:
+      RECONCILE_BIND: 0.0.0.0
+      RECONCILE_DB_URL: jdbc:postgresql://database:5432/reconcile
+      RECONCILE_DB_PASSWORD: ${RECONCILE_DB_PASSWORD:-reconcile-local}
+      RECONCILE_PROCESSOR_URL: http://processor:8090
+      RECONCILE_LOG_FORMAT: logstash
+    depends_on:
+      database:
+        condition: service_healthy
+      processor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+    stop_grace_period: 35s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${RECONCILE_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  workspace-db:

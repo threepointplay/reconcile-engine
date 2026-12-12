@@ -12,7 +12,8 @@ WITH eligible AS (
         AND (p.customer_key IS NULL OR p.customer_key = i.customer_key)
     INNER JOIN settlements s ON i.source_row = s.invoice_source_row
     WHERE u.category = 'missing_reference' AND s.status = 'unmatched'
+      AND abs(date_diff('day', i.event_date, p.event_date)) <= $review_window_days
+    -- workspace limit
 )
 SELECT *, count(*) OVER (PARTITION BY payment_source_row) AS candidate_count
-FROM eligible
-WHERE date_distance_days <= $review_window_days;
+FROM eligible;

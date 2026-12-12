@@ -1,0 +1,278 @@
+@if (success()) {
+  <p class="notice success" role="status">{{ success() }}</p>
+}
+@if (details$ | async; as state) {
+  @switch (state.state) {
+    @case ('loading') {
+      <p class="notice" role="status">Loading evidence…</p>
+    }
+    @case ('error') {
+      <div class="notice danger" role="alert">
+        {{ state.message }} <button class="button compact" (click)="refreshEvidence()">Try again</button>
+      </div>
+    }
+    @case ('ready') {
+      @let detail = state.value;
+      <section class="panel" aria-labelledby="case-heading">
+        <header class="panel-header">
+          <div>
+            <p class="record-type">
+              {{ detail.item.kind | label }} · CSV line {{ detail.item.sourceRow }}
+            </p>
+            <h3 id="case-heading">{{ detail.item.recordId || 'Missing identifier' }}</h3>
+          </div>
+        </header>
+        <div class="inset">
+          <div class="case-summary">
+            <div>
+              <span class="hint">Original engine outcome</span>
+              <strong class="original-outcome">{{ detail.item.category | label }}</strong>
+              <p>{{ detail.item.explanation }}</p>
+            </div>
+            <strong class="case-amount">{{
+              detail.item.amountMinor | minor: detail.item.currency
+            }}</strong>
+          </div>
+          <dl class="facts case-facts">
+            <div>
+              <dt>Review allocation</dt>
+              <dd>{{ detail.item.allocated ? 'Allocated by review' : 'No review allocation' }}</dd>
+            </div>
+            <div>
+              <dt>Review state</dt>
+              <dd><app-status [value]="detail.item.reviewState" /></dd>
+            </div>
+            <div>
+              <dt>Record version</dt>
+              <dd>{{ detail.item.version }}</dd>
+            </div>
+            @if (detail.original.related_invoice_id; as linked) {
+              <div>
+                <dt>Related invoice</dt>
+                <dd>{{ linked }}</dd>
+              </div>
+            }
+            @if (detail.resolution; as resolution) {
+              <div>
+                <dt>Allocation ID</dt>
+                <dd class="mono wrap">{{ resolution.id }}</dd>
+              </div>
+              <div>
+                <dt>Allocated amount</dt>
+                <dd>{{ resolution.amountMinor | minor: resolution.currency }}</dd>
+              </div>
+            }
+          </dl>
+          <details class="raw-evidence" open>
+            <summary>Original CSV fields</summary>
+            <dl class="facts">
+              @for (field of detail.original.raw_record.fields | keyvalue; track field.key) {
+                <div>
+                  <dt>{{ field.key | label }}</dt>
+                  <dd class="wrap">{{ field.value || '—' }}</dd>
+                </div>
+              }
+              @if (detail.original.raw_record.extra_fields.length) {
+                <div>
+                  <dt>Extra fields</dt>
+                  <dd class="wrap">{{ detail.original.raw_record.extra_fields.join(', ') }}</dd>
+                </div>
+              }
+            </dl>
+          </details>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="candidates-heading">
+        <header class="panel-header">
+          <div>
+            <h3 id="candidates-heading">Eligible invoices</h3>
+            <p>
+              Exact amount and currency within the run’s date window and any supplied customer
+              constraint.
+            </p>
+          </div>
+        </header>
+        @if (detail.candidates.length) {
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Invoice</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Date distance</th>
+                  <th scope="col">Allocation</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (candidate of detail.candidates; track candidate.invoiceSourceRow) {
+                  <tr>
+                    <th scope="row">
+                      {{ candidate.invoiceId }}
+                      <small class="hint"
+                        >{{ candidate.invoice.invoice_date }} · Line
+                        {{ candidate.invoiceSourceRow }}</small
+                      >
+                      <small class="hint">{{ candidate.invoice.customer_id }}</small>
+                    </th>
+                    <td>{{ candidate.amountMinor | minor: candidate.currency }}</td>
+                    <td>
+                      {{ candidate.dateDistanceDays }}
+                      {{ candidate.dateDistanceDays === 1 ? 'day' : 'days' }}
+                    </td>
+                    <td>{{ candidate.available ? 'Available' : 'Unavailable' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="inset hint">The engine found no eligible candidate invoice for this record.</p>
+        }
+      </section>
+      <section class="panel" aria-labelledby="advisory-heading">
+        <header class="panel-header">
+          <div>
+            <h3 id="advisory-heading">AI advisory</h3>
+            <p>Advisory evidence for human review.</p>
+          </div>
+        </header>
+        <div class="inset">
+          @for (advice of detail.advisory; track advice.rank) {
+            <div class="advisory-entry">
+              <app-status [value]="advice.status" />
+              <p>
+                {{ advice.reason }}
+                @if (advice.rank) {
+                  <span> Rank {{ advice.rank }} · Invoice CSV line {{ advice.invoiceSourceRow }}.</span>
+                }
+              </p>
+              @if (advice.evidence; as records) {
+                @for (evidence of records; track $index) {
+                  <dl class="facts">
+                    @for (field of evidence | keyvalue; track field.key) {
+                      <div>
+                        <dt>{{ field.key | label }}</dt>
+                        <dd>{{ field.value }}</dd>
+                      </div>
+                    }
+                  </dl>
+                }
+              }
+              @if (advice.discrepancies) {
+                <p>{{ advice.discrepancies }}</p>
+              }
+              @if (advice.model) {
+                <p class="hint">{{ advice.model }} · {{ advice.promptVersion }}</p>
+              }
+            </div>
+          } @empty {
+            <p class="hint">No advisory assessment for this exception.</p>
+          }
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="review-heading">
+        <header class="panel-header">
+          <div>
+            <h3 id="review-heading">Record a decision</h3>
+            <p>The decision and supporting reason are saved to the run audit log.</p>
+          </div>
+        </header>
+        <form class="inset form-stack" [formGroup]="form" (ngSubmit)="submit(detail)">
+          <div class="field-grid">
+            <label class="field"
+              >Operator ID
+              <input type="text" formControlName="actor" maxlength="120" autocomplete="username" />
+            </label>
+            <label class="field"
+              >Action
+              <select formControlName="action" (change)="resetCandidate()">
+                <option value="">Select an action</option>
+                @for (action of actions(detail); track action) {
+                  <option [value]="action">{{ actionNames[action] }}</option>
+                }
+              </select>
+            </label>
+          </div>
+          @if (candidateRequired()) {
+            <label class="field"
+              >Candidate invoice
+              <select formControlName="invoice">
+                <option [ngValue]="null">Select an invoice</option>
+                @for (candidate of availableCandidates(detail); track candidate.invoiceSourceRow) {
+                  <option [ngValue]="candidate.invoiceSourceRow">
+                    {{ candidate.invoiceId }} · Line {{ candidate.invoiceSourceRow }}
+                  </option>
+                }
+              </select>
+            </label>
+          }
+          <label class="field"
+            >Decision reason
+            <textarea formControlName="reason" rows="3" maxlength="2000"></textarea>
+          </label>
+          @if (form.controls.action.value === 'APPLY_EXACT_MATCH') {
+            <label class="checkbox allocation-check">
+              <input type="checkbox" formControlName="authorize" />
+              Authorize full allocation of this payment to the selected invoice. The allocation updates
+              current balances and is final in this workspace.
+            </label>
+          }
+          @if (failure()) {
+            <p class="notice danger" role="alert">{{ failure() }}</p>
+          }
+          @if (conflict()) {
+            <button class="button" type="button" (click)="refreshEvidence()">Refresh evidence</button>
+          } @else {
+            <button class="button primary" type="submit" [disabled]="sending()">
+              {{ sending() ? 'Saving…' : 'Save decision' }}
+            </button>
+          }
+        </form>
+      </section>
+    }
+  }
+}
+<section class="panel" aria-labelledby="history-heading">
+  <header class="panel-header"><h3 id="history-heading">Decision history</h3></header>
+  @if (history$ | async; as history) {
+    @switch (history.state) {
+      @case ('loading') {
+        <p class="inset" role="status">Loading decisions…</p>
+      }
+      @case ('error') {
+        <p class="inset danger" role="alert">{{ history.message }}</p>
+      }
+      @case ('ready') {
+        <ol class="timeline">
+          @for (decision of history.value.items; track decision.id) {
+            <li>
+              <div class="timeline-title">
+                <strong>{{ actionNames[decision.action] }}</strong>
+                <time [attr.datetime]="decision.occurredAt">{{
+                  decision.occurredAt | date: 'MMM d · HH:mm:ss'
+                }}</time>
+              </div>
+              <p>
+                {{ decision.actor }} · {{ decision.previousState | label }} →
+                {{ decision.resultingState | label }} · v{{ decision.version }}
+              </p>
+              <p class="event-reason">{{ decision.reason }}</p>
+              @if (decision.invoiceSourceRow; as sourceRow) {
+                <p class="hint">Invoice CSV line {{ sourceRow }}</p>
+              }
+            </li>
+          } @empty {
+            <li class="empty">No decisions recorded.</li>
+          }
+        </ol>
+        <app-pagination
+          [page]="history.value.page"
+          [size]="history.value.size"
+          [total]="history.value.total"
+          label="Decision pages"
+          (pageChange)="historyPage.next($event)"
+        />
+      }
+    }
+  }
+</section>
