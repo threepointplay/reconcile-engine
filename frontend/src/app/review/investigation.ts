@@ -112,7 +112,10 @@ import { ExceptionCase } from './exception-case';
                       </span>
                       <span class="queue-meta">
                         <span>Original outcome · {{ record.category | label }}</span>
-                        <app-status [value]="record.reviewState" aria-label="Review state" />
+                        <span>
+                          <span class="sr-only">Review state </span>
+                          <app-status [value]="record.reviewState" />
+                        </span>
                       </span>
                       <span class="queue-meta">
                         {{ record.allocated ? 'Allocated by review' : 'No review allocation' }}

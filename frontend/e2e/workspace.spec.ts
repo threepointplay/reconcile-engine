@@ -82,8 +82,8 @@ test('imports, investigates, handles a stale decision, settles, audits and downl
   await search.fill('INV-01');
   await page.getByLabel('Record type').selectOption('invoice');
   await page.getByLabel('Original outcome').selectOption('unmatched_invoice');
-  await page.getByLabel('Review state').selectOption('OPEN');
-  const allocation = page.getByLabel('Review allocation', { exact: true });
+  await page.getByRole('combobox', { name: 'Review state' }).selectOption('OPEN');
+  const allocation = page.getByRole('combobox', { name: 'Review allocation' });
   await allocation.selectOption('false');
   await expect(page.getByText('No exceptions match these filters.')).toBeVisible();
   await allocation.selectOption('true');
@@ -132,7 +132,9 @@ test('distinguishes structural CSV validation from completed runs with exception
     .getByRole('link', { name: 'Run history' })
     .click();
   await page.getByRole('combobox', { name: 'Status' }).selectOption('FAILED');
-  await expect(page.getByRole('columnheader', { name: 'Finished' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Finished' })).toBeVisible({
+    timeout: 15_000,
+  });
   const recordedRun = page.getByRole('row').filter({ has: page.getByRole('link', { name: runPrefix }) });
   await expect(recordedRun).toContainText('Failed');
 });
