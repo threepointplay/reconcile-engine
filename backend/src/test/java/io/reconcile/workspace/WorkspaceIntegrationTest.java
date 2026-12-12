@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import io.reconcile.workspace.api.ApiException;
@@ -39,10 +40,13 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -321,6 +325,49 @@ class WorkspaceIntegrationTest {
         assertThatThrownBy(() -> exceptions.detail(UUID.randomUUID(), exception))
                 .isInstanceOf(ApiException.class);
         assertThat(runs.summary(run).financialResolutions()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0.9, 2", "0.0, 2", "\"0\", 2", "0, 2.9", "0, 2e0", "0, \"2\""})
+    void rejectsNonIntegerFinancialCommandFieldsWithoutChangingState(
+            String expectedVersion, String invoiceSourceRow) throws Exception {
+        requireProcessor();
+        UUID run = completed();
+        UUID exception =
+                exceptions.list(run, "PAY-1", null, null, payment, 0, 10).items().getFirst().id();
+        var detail = exceptions.detail(run, exception);
+        var summary = runs.summary(run);
+        var audit = runs.audit(run, 0, 20);
+        UUID requestId = UUID.randomUUID();
+        String command =
+                """
+                {"requestId":"%s","action":"APPLY_EXACT_MATCH","actor":"ops-reviewer",
+                 "reason":"Verified source evidence.","expectedVersion":%s,"invoiceSourceRow":%s}
+                """;
+
+        mvc.perform(
+                        post("/api/v1/runs/{runId}/exceptions/{id}/decisions", run, exception)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        command.formatted(
+                                                requestId, expectedVersion, invoiceSourceRow)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        assertThat(exceptions.detail(run, exception)).isEqualTo(detail);
+        assertThat(exceptions.decisions(run, exception, 0, 10).total()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial_resolution", Long.class))
+                .isZero();
+        assertThat(runs.summary(run)).isEqualTo(summary);
+        assertThat(runs.audit(run, 0, 20)).isEqualTo(audit);
+
+        mvc.perform(
+                        post("/api/v1/runs/{runId}/exceptions/{id}/decisions", run, exception)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(command.formatted(requestId, 0, 2)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.resolutionId").isNotEmpty());
     }
 
     private static void requireProcessor() {
