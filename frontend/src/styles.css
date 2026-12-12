@@ -741,6 +741,9 @@ details[open] > summary {
   font-size: 0.88rem;
   line-height: 1.45;
 }
+.original-outcome {
+  display: block;
+}
 .case-amount {
   white-space: nowrap;
   font-size: 1.1rem;

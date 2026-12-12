@@ -102,9 +102,10 @@ class WorkspaceController {
             @RequestParam(required = false) @Size(max = 80) String category,
             @RequestParam(required = false) ReviewState state,
             @RequestParam(required = false) RecordKind kind,
+            @RequestParam(required = false) Boolean allocated,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
-        return exceptions.list(runId, search, category, state, kind, page, size);
+        return exceptions.list(runId, search, category, state, kind, allocated, page, size);
     }
 
     @GetMapping("/runs/{runId}/exceptions/{id}")

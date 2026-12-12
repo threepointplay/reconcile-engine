@@ -21,12 +21,12 @@
             </p>
             <h3 id="case-heading">{{ detail.item.recordId || 'Missing identifier' }}</h3>
           </div>
-          <app-status [value]="detail.item.reviewState" />
         </header>
         <div class="inset">
           <div class="case-summary">
             <div>
-              <strong>{{ detail.item.category | label }}</strong>
+              <span class="hint">Original engine outcome</span>
+              <strong class="original-outcome">{{ detail.item.category | label }}</strong>
               <p>{{ detail.item.explanation }}</p>
             </div>
             <strong class="case-amount">{{
@@ -35,8 +35,12 @@
           </div>
           <dl class="facts case-facts">
             <div>
-              <dt>Financial state</dt>
-              <dd>{{ detail.item.allocated ? 'Allocated by review' : 'Engine exception' }}</dd>
+              <dt>Review allocation</dt>
+              <dd>{{ detail.item.allocated ? 'Allocated by review' : 'No review allocation' }}</dd>
+            </div>
+            <div>
+              <dt>Review state</dt>
+              <dd><app-status [value]="detail.item.reviewState" /></dd>
             </div>
             <div>
               <dt>Record version</dt>

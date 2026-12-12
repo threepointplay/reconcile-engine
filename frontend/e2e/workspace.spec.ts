@@ -75,7 +75,29 @@ test('imports, investigates, handles a stale decision, settles, audits and downl
   await page.getByRole('checkbox', { name: /Authorize full allocation/ }).check();
   await page.getByRole('button', { name: 'Save decision' }).click();
   await expect(page.getByText('Exact settlement committed.')).toBeVisible();
-  await expect(page.getByText('Allocated by review')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'PAY-01' }).getByText('Allocated by review'),
+  ).toBeVisible();
+
+  await search.fill('INV-01');
+  await page.getByLabel('Record type').selectOption('invoice');
+  await page.getByLabel('Original outcome').selectOption('unmatched_invoice');
+  await page.getByLabel('Review state').selectOption('OPEN');
+  const allocation = page.getByLabel('Review allocation', { exact: true });
+  await allocation.selectOption('false');
+  await expect(page.getByText('No exceptions match these filters.')).toBeVisible();
+  await allocation.selectOption('true');
+  const invoiceItem = page.getByRole('link', { name: /INV-01/ });
+  await expect(invoiceItem).toContainText('Original outcome · Unmatched invoice');
+  await expect(invoiceItem).toContainText('Allocated by review');
+  await expect(invoiceItem).toContainText('Open');
+  await invoiceItem.click();
+  const invoiceDetail = page.getByRole('region', { name: 'INV-01' });
+  await expect(invoiceDetail.getByText('Original engine outcome')).toBeVisible();
+  await expect(invoiceDetail.getByText('Unmatched invoice', { exact: true })).toBeVisible();
+  await expect(invoiceDetail.getByText('Allocated by review')).toBeVisible();
+  await expect(invoiceDetail.getByText('Open', { exact: true })).toBeVisible();
+  await expect(invoiceDetail.getByText('Allocation ID')).toBeVisible();
 
   await page.getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByText('Apply exact settlement', { exact: true })).toBeVisible();

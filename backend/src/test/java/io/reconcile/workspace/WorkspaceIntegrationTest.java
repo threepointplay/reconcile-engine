@@ -225,7 +225,10 @@ class WorkspaceIntegrationTest {
         assertThat(publisher.publish(claim, result)).isFalse();
         assertThat(runs.detail(run).exceptionCount()).isEqualTo(3);
         assertThat(runs.detail(run).resultSha256()).isEqualTo(response.sha256());
-        assertThat(exceptions.list(run, "PAY-2", "review_candidate", null, payment, 0, 5).items())
+        assertThat(
+                        exceptions
+                                .list(run, "PAY-2", "review_candidate", null, payment, null, 0, 5)
+                                .items())
                 .hasSize(1);
         var report = runs.export(run, "report.html");
         assertThat(Fingerprints.sha256(report.content())).isEqualTo(report.sha256());
@@ -410,7 +413,8 @@ class WorkspaceIntegrationTest {
                         publisher.publish(
                                 claim, validator.validate(request, processor.process(request))))
                 .isTrue();
-        var exception = exceptions.list(run, "PAY-1", null, null, payment, 0, 5).items().getFirst();
+        var exception =
+                exceptions.list(run, "PAY-1", null, null, payment, null, 0, 5).items().getFirst();
         assertThat(exception.sourceRow()).isEqualTo(5);
         var candidate = exceptions.detail(run, exception.id()).candidates().getFirst();
         assertThat(candidate.invoiceSourceRow()).isEqualTo(3);
@@ -427,7 +431,7 @@ class WorkspaceIntegrationTest {
             throws Exception {
         requireProcessor();
         UUID run = completed();
-        var payments = exceptions.list(run, "", null, null, payment, 0, 10).items();
+        var payments = exceptions.list(run, "", null, null, payment, null, 0, 10).items();
         UUID first = payments.get(0).id();
         UUID second = payments.get(1).id();
 
@@ -461,6 +465,15 @@ class WorkspaceIntegrationTest {
         assertThat(runs.audit(run, 0, 10).items())
                 .filteredOn(event -> event.resolutionId() != null)
                 .hasSize(1);
+        mvc.perform(
+                        get("/api/v1/runs/{runId}/exceptions", run)
+                                .param("kind", "invoice")
+                                .param("category", "unmatched_invoice")
+                                .param("state", "OPEN")
+                                .param("allocated", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].allocated").value(true));
     }
 
     @Test
@@ -469,7 +482,11 @@ class WorkspaceIntegrationTest {
         requireProcessor();
         UUID run = completed();
         UUID exception =
-                exceptions.list(run, "PAY-1", null, null, payment, 0, 10).items().getFirst().id();
+                exceptions
+                        .list(run, "PAY-1", null, null, payment, null, 0, 10)
+                        .items()
+                        .getFirst()
+                        .id();
         var note = command(ReviewAction.NOTE, 0, null);
         var defer = command(ReviewAction.DEFER, 0, null);
         var outcomes =
@@ -494,7 +511,11 @@ class WorkspaceIntegrationTest {
         requireProcessor();
         UUID run = completed();
         UUID exception =
-                exceptions.list(run, "PAY-1", null, null, payment, 0, 10).items().getFirst().id();
+                exceptions
+                        .list(run, "PAY-1", null, null, payment, null, 0, 10)
+                        .items()
+                        .getFirst()
+                        .id();
         var detail = exceptions.detail(run, exception);
         var summary = runs.summary(run);
         var audit = runs.audit(run, 0, 20);

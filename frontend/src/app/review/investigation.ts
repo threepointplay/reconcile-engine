@@ -49,9 +49,9 @@ import { ExceptionCase } from './exception-case';
             <input type="search" formControlName="search" maxlength="120" placeholder="e.g. PAY-1001" />
           </label>
           <label class="field full"
-            >Category
+            >Original outcome
             <select formControlName="category">
-              <option value="">All categories</option>
+              <option value="">All outcomes</option>
               @if (context.summary$ | async; as summary) {
                 @if (summary.state === 'ready') {
                   @for (category of summary.value.exceptionCategories | keyvalue; track category.key) {
@@ -80,6 +80,14 @@ import { ExceptionCase } from './exception-case';
               <option value="invoice">Invoice</option>
             </select>
           </label>
+          <label class="field full"
+            >Review allocation
+            <select formControlName="allocated">
+              <option value="">All allocation states</option>
+              <option value="true">Allocated by review</option>
+              <option value="false">No review allocation</option>
+            </select>
+          </label>
         </form>
         @if (queue$ | async; as data) {
           @switch (data.state) {
@@ -103,8 +111,11 @@ import { ExceptionCase } from './exception-case';
                         <span>{{ record.amountMinor | minor: record.currency }}</span>
                       </span>
                       <span class="queue-meta">
-                        <span>{{ record.category | label }}</span
-                        ><app-status [value]="record.reviewState" />
+                        <span>Original outcome · {{ record.category | label }}</span>
+                        <app-status [value]="record.reviewState" aria-label="Review state" />
+                      </span>
+                      <span class="queue-meta">
+                        {{ record.allocated ? 'Allocated by review' : 'No review allocation' }}
                       </span>
                     </a>
                   </li>
@@ -157,6 +168,7 @@ export class Investigation {
     category: new FormControl('', { nonNullable: true }),
     state: new FormControl<ReviewState | ''>('', { nonNullable: true }),
     kind: new FormControl<Kind | ''>('', { nonNullable: true }),
+    allocated: new FormControl<ExceptionFilter['allocated']>('', { nonNullable: true }),
   });
 
   readonly selected$ = this.route.queryParamMap.pipe(

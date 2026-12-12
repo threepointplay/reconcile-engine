@@ -191,6 +191,7 @@ export interface ExceptionFilter {
   category: string;
   state: ReviewState | '';
   kind: Kind | '';
+  allocated: 'true' | 'false' | '';
 }
 
 export type Loadable<T> =

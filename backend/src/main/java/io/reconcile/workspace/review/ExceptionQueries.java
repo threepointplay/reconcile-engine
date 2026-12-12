@@ -29,24 +29,24 @@ import tools.jackson.databind.node.ObjectNode;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ExceptionQueries {
 
-    private static final String QUEUE_FILTER =
+    private static final String EXCEPTIONS_WITH_ALLOCATION =
             """
             FROM exception_record e
+            LEFT JOIN financial_resolution f ON f.run_id = e.run_id
+                AND ((e.kind = 'payment' AND f.exception_id = e.id)
+                     OR (e.kind = 'invoice' AND f.invoice_source_row = e.source_row))
+            """;
+    private static final String QUEUE_FILTER =
+            """
             WHERE e.run_id = :run
               AND (CAST(:category AS text) IS NULL OR e.category = :category)
               AND (CAST(:state AS text) IS NULL OR e.review_state = :state)
               AND (CAST(:kind AS text) IS NULL OR e.kind = :kind)
+              AND (CAST(:allocated AS boolean) IS NULL OR (f.id IS NOT NULL) = :allocated)
               AND (strpos(lower(coalesce(e.record_id, '')), lower(:search)) > 0
                    OR strpos(lower(coalesce(e.payload ->> 'invoice_reference', '')), lower(:search)) > 0)
             """;
-    private static final String ITEM_COLUMNS =
-            """
-            e.*, EXISTS (
-                SELECT 1 FROM financial_resolution f
-                WHERE f.run_id = e.run_id AND
-                    (f.exception_id = e.id OR (e.kind = 'invoice' AND f.invoice_source_row = e.source_row))
-            ) AS allocated
-            """;
+    private static final String ITEM_COLUMNS = "e.*, f.id IS NOT NULL AS allocated ";
     private static final String DECISIONS =
             """
             SELECT d.*, f.id AS resolution_id
@@ -71,17 +71,26 @@ public class ExceptionQueries {
             String category,
             ReviewState state,
             RecordKind kind,
+            Boolean allocated,
             int page,
             int size) {
         runs.required(runId);
         long total =
-                filters("SELECT count(*) " + QUEUE_FILTER, runId, search, category, state, kind)
+                filters(
+                                "SELECT count(*) " + EXCEPTIONS_WITH_ALLOCATION + QUEUE_FILTER,
+                                runId,
+                                search,
+                                category,
+                                state,
+                                kind,
+                                allocated)
                         .query(Long.class)
                         .single();
         List<ExceptionItem> items =
                 filters(
                                 "SELECT "
                                         + ITEM_COLUMNS
+                                        + EXCEPTIONS_WITH_ALLOCATION
                                         + QUEUE_FILTER
                                         + """
                 ORDER BY CASE WHEN e.kind = 'payment' THEN 0 ELSE 1 END, e.source_row
@@ -91,7 +100,8 @@ public class ExceptionQueries {
                                 search,
                                 category,
                                 state,
-                                kind)
+                                kind,
+                                allocated)
                         .param("size", size)
                         .param("offset", (long) page * size)
                         .query((row, index) -> item(row, json.read(row.getString("payload"))))
@@ -105,12 +115,14 @@ public class ExceptionQueries {
             String search,
             String category,
             ReviewState state,
-            RecordKind kind) {
+            RecordKind kind,
+            Boolean allocated) {
         return jdbc.sql(sql)
                 .param("run", runId)
                 .param("category", category)
                 .param("state", state == null ? null : state.name())
                 .param("kind", kind == null ? null : kind.name())
+                .param("allocated", allocated)
                 .param("search", search.strip());
     }
 
@@ -222,7 +234,8 @@ public class ExceptionQueries {
         return jdbc.sql(
                         "SELECT "
                                 + ITEM_COLUMNS
-                                + " FROM exception_record e WHERE e.run_id = :run AND e.id = :id")
+                                + EXCEPTIONS_WITH_ALLOCATION
+                                + "WHERE e.run_id = :run AND e.id = :id")
                 .param("run", runId)
                 .param("id", id)
                 .query(
