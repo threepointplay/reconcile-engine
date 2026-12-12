@@ -18,7 +18,10 @@ import io.reconcile.workspace.persistence.Fingerprints;
 import io.reconcile.workspace.processing.JobQueue;
 import io.reconcile.workspace.processing.JobQueue.Claim;
 import io.reconcile.workspace.processing.ProcessingContract.Failure;
+import io.reconcile.workspace.processing.ProcessingContract.Input;
 import io.reconcile.workspace.processing.ProcessingContract.Received;
+import io.reconcile.workspace.processing.ProcessingContract.Request;
+import io.reconcile.workspace.processing.ProcessingContract.Result;
 import io.reconcile.workspace.processing.ProcessingException;
 import io.reconcile.workspace.processing.ProcessorClient;
 import io.reconcile.workspace.processing.ResultPublisher;
@@ -29,6 +32,7 @@ import io.reconcile.workspace.runs.RunQueries;
 import io.reconcile.workspace.runs.RunSubmission;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -42,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -54,6 +59,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest(properties = "reconcile.worker-enabled=false")
 @AutoConfigureMockMvc
@@ -84,6 +91,7 @@ class WorkspaceIntegrationTest {
     @Autowired private ResultPublisher publisher;
     @Autowired private ExceptionQueries exceptions;
     @Autowired private ReviewService review;
+    @Autowired private ObjectMapper mapper;
 
     static boolean hasDatabase() {
         return System.getenv("RECONCILE_TEST_DB_URL") != null
@@ -260,6 +268,158 @@ class WorkspaceIntegrationTest {
         expire(first);
         assertThat(publisher.publish(first, valid)).isFalse();
         assertThat(publisher.publish(jobs.claim().orElseThrow(), valid)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "customer",
+                "date window",
+                "date distance",
+                "partial invoice",
+                "invoice identity",
+                "payment identity",
+                "omitted explicit link"
+            })
+    void invalidCandidatesCannotPublishOrAuthorizeSettlement(String defect) {
+        requireProcessor();
+        String invoices =
+                INVOICES
+                        + """
+                  INV-OTHER,C-2,2026-01-01,15.00,CAD
+                  INV-LATE,C-1,2026-02-01,15.00,CAD
+                  INV-PART,C-1,2026-01-01,20.00,CAD
+                  """;
+        String payments = PAYMENTS + "PAY-SPLIT,INV-PART,2026-01-04,5.00,CAD,C-1\n";
+        String submitted =
+                defect.equals("omitted explicit link")
+                        ? payments + "PAY-LINK,INV-1,2026-01-04,1.00,CAD,C-1\n"
+                        : payments;
+        UUID run =
+                submission.submit(
+                        UUID.randomUUID(),
+                        source("invoices", invoices),
+                        source("payments", submitted),
+                        7,
+                        false);
+        Claim claim = jobs.claim().orElseThrow();
+        Request request = jobs.request(claim);
+        Request processorRequest = request;
+        if (defect.equals("omitted explicit link")) {
+            // Generate an internally consistent result in which the eligible link is absent.
+            byte[] content =
+                    submitted
+                            .replace("PAY-LINK,INV-1,", "PAY-LINK,UNKNOWN,")
+                            .getBytes(StandardCharsets.UTF_8);
+            processorRequest =
+                    new Request(
+                            request.version(),
+                            run,
+                            claim.jobId(),
+                            7,
+                            false,
+                            request.invoices(),
+                            new Input(Fingerprints.sha256(content), content));
+        }
+        ObjectNode response = mapper.valueToTree(processor.process(processorRequest).result());
+        response.put("paymentSha256", request.payments().sha256());
+        var candidate = (ObjectNode) response.path("candidates").get(0);
+        switch (defect) {
+            case "customer" ->
+                    candidate.put("invoice_source_row", 3).put("invoice_id", "INV-OTHER");
+            case "date window" ->
+                    candidate.put("invoice_source_row", 4).put("invoice_id", "INV-LATE");
+            case "date distance" -> candidate.put("date_distance_days", 0);
+            case "partial invoice" -> {
+                candidate.put("invoice_source_row", 5).put("invoice_id", "INV-PART");
+                ((ObjectNode) response.path("invoiceStatus").get(3)).put("status", "unmatched");
+            }
+            case "invoice identity" -> {
+                candidate.put("invoice_id", "INVENTED");
+                ((ObjectNode) response.path("invoiceStatus").get(0)).put("invoice_id", "INVENTED");
+            }
+            case "payment identity" -> {
+                candidate.put("payment_id", "INVENTED");
+                for (var exception : response.path("exceptions")) {
+                    if ("PAY-1".equals(exception.path("record_id").textValue())) {
+                        ((ObjectNode) exception).put("record_id", "INVENTED");
+                    }
+                }
+            }
+            case "omitted explicit link" -> {}
+            default -> throw new AssertionError(defect);
+        }
+        var invalid =
+                new Received(
+                        mapper.treeToValue(response, Result.class),
+                        Fingerprints.sha256(mapper.writeValueAsBytes(response)));
+
+        assertThatThrownBy(() -> publisher.publish(claim, validator.validate(request, invalid)))
+                .isInstanceOfSatisfying(
+                        ProcessingException.class,
+                        error -> {
+                            assertThat(error.failure().code()).isEqualTo("INVALID_RESULT");
+                            jobs.fail(claim, error.failure());
+                        });
+
+        assertThat(runs.required(run).status()).isEqualTo(JobStatus.FAILED);
+        assertThat(runs.detail(run).artifacts()).isEmpty();
+        assertThat(runs.audit(run, 0, 10).items())
+                .noneMatch(event -> event.type().equals("JOB_COMPLETED"));
+        assertThat(
+                        reviewOutcome(
+                                run,
+                                UUID.randomUUID(),
+                                command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L)))
+                .isEqualTo("NOT_FOUND");
+        for (String table :
+                List.of(
+                        "result_snapshot",
+                        "exception_record",
+                        "candidate_evidence",
+                        "run_artifact",
+                        "review_decision",
+                        "financial_resolution")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class))
+                    .as(table)
+                    .isZero();
+        }
+    }
+
+    @Test
+    void candidateSourceValidationPreservesUnicodeAndPhysicalCsvLineNumbers() {
+        requireProcessor();
+        String invoices =
+                "\uFEFFinvoice_id,customer_id,invoice_date,amount,currency,memo\r\n\r\n"
+                        + "INV-1,Straße,2026-01-01,15.00,CAD,\"first\r\nsecond\"\r\n";
+        String payments =
+                "payment_id,invoice_reference,payment_date,amount,currency,customer_id,memo\r\n"
+                        + "PAY-A,,2026-01-02,2.00,CAD,,\"first\r\nsecond\"\r\n\r\n"
+                        + "PAY-1,,2026-01-02,15.00,CAD, STRASSE ,\r\n";
+        UUID run =
+                submission.submit(
+                        UUID.randomUUID(),
+                        source("invoices", invoices),
+                        source("payments", payments),
+                        7,
+                        false);
+        Claim claim = jobs.claim().orElseThrow();
+        var request = jobs.request(claim);
+
+        assertThat(
+                        publisher.publish(
+                                claim, validator.validate(request, processor.process(request))))
+                .isTrue();
+        var exception = exceptions.list(run, "PAY-1", null, null, payment, 0, 5).items().getFirst();
+        assertThat(exception.sourceRow()).isEqualTo(5);
+        var candidate = exceptions.detail(run, exception.id()).candidates().getFirst();
+        assertThat(candidate.invoiceSourceRow()).isEqualTo(3);
+        assertThat(
+                        reviewOutcome(
+                                run,
+                                exception.id(),
+                                command(ReviewAction.APPLY_EXACT_MATCH, 0, 3L)))
+                .isEqualTo("APPLIED");
     }
 
     @Test

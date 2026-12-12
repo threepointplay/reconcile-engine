@@ -6,6 +6,8 @@ import io.reconcile.workspace.processing.ProcessingContract.Received;
 import io.reconcile.workspace.processing.ProcessingContract.Request;
 import io.reconcile.workspace.processing.ProcessingContract.Result;
 import java.math.BigInteger;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -72,7 +74,38 @@ public class ResultValidator {
         this.mapper = mapper;
     }
 
-    public record Validated(Received received, Map<String, Long> summary) {}
+    public static final class Validated {
+
+        private final Received received;
+        private final Map<String, Long> summary;
+        private final List<CandidateEvidence> candidates;
+
+        private Validated(
+                Received received, Map<String, Long> summary, List<CandidateEvidence> candidates) {
+            this.received = received;
+            this.summary = Map.copyOf(summary);
+            this.candidates = List.copyOf(candidates);
+        }
+
+        public Received received() {
+            return received;
+        }
+
+        public Map<String, Long> summary() {
+            return summary;
+        }
+
+        List<CandidateEvidence> candidates() {
+            return candidates;
+        }
+    }
+
+    record CandidateEvidence(
+            long paymentRow,
+            long invoiceRow,
+            String currency,
+            long amountMinor,
+            JsonNode payload) {}
 
     public Validated validate(Request request, Received received) {
         Result result = received.result();
@@ -155,12 +188,12 @@ public class ResultValidator {
             }
         }
         validateControls(result.controlTotals(), amounts, unresolvedAmounts, summary);
-        Map<Long, Set<Long>> eligible =
-                validateCandidates(
-                        result.candidates(), payments, invoices, request.reviewWindowDays());
+        Map<Long, Set<Long>> eligible = new HashMap<>();
+        List<CandidateEvidence> candidates =
+                validateCandidates(request, result.candidates(), payments, invoices, eligible);
         validateAdvisory(result.advisory(), payments, eligible);
         validateArtifacts(result.artifacts(), request.aiEnabled());
-        return new Validated(received, Map.copyOf(summary));
+        return new Validated(received, summary, candidates);
     }
 
     private static void validateControls(
@@ -270,12 +303,15 @@ public class ResultValidator {
         return payments;
     }
 
-    private static Map<Long, Set<Long>> validateCandidates(
+    private List<CandidateEvidence> validateCandidates(
+            Request request,
             List<JsonNode> candidates,
             Map<Long, JsonNode> payments,
             Map<Long, JsonNode> invoices,
-            int window) {
-        Map<Long, Set<Long>> eligible = new HashMap<>();
+            Map<Long, Set<Long>> eligible) {
+        List<CandidateEvidence> validated = new ArrayList<>(candidates.size());
+        // Runs without candidates do not need a second read of the submitted CSVs.
+        CandidateSources sources = candidates.isEmpty() ? null : CandidateSources.read(request);
         for (JsonNode candidate : candidates) {
             long paymentRow = sourceRow(candidate, "payment_source_row");
             long invoiceRow = sourceRow(candidate, "invoice_source_row");
@@ -283,23 +319,63 @@ public class ResultValidator {
             JsonNode invoice = invoices.get(invoiceRow);
             BigInteger amount = money(candidate, "amount_minor");
             String currency = currency(candidate);
+            var paymentSource = sources.payments().get(paymentRow);
+            var invoiceSource = sources.invoices().get(invoiceRow);
             require(
                     payment != null
                             && invoice != null
-                            && amount.signum() > 0
-                            && amount.bitLength() <= 63
+                            && paymentSource != null
+                            && invoiceSource != null
                             && CANDIDATE_CATEGORIES.contains(text(payment, "category"))
-                            && "unmatched".equals(text(invoice, "status"))
-                            && currency.equals(currency(invoice))
                             && currency.equals(currency(payment))
-                            && nullableText(payment, "normalized_reference") == null
-                            && text(candidate, "invoice_id").equals(text(invoice, "invoice_id"))
-                            && text(candidate, "payment_id").equals(text(payment, "record_id"))
+                            && currency.equals(currency(invoice))
+                            && currency.equals(paymentSource.currency())
+                            && currency.equals(invoiceSource.currency())
+                            && amount.equals(BigInteger.valueOf(paymentSource.minor()))
+                            && amount.equals(BigInteger.valueOf(invoiceSource.minor()))
                             && amount.equals(money(payment, "amount_minor"))
-                            && amount.equals(money(invoice, "outstanding_minor"))
-                            && nonnegative(candidate, "date_distance_days") <= window
+                            && paymentSource.reference() == null
+                            && nullableText(payment, "normalized_reference") == null
+                            && (paymentSource.customerKey() == null
+                                    || paymentSource
+                                            .customerKey()
+                                            .equals(invoiceSource.customerKey()))
+                            && paymentSource.id().equals(text(candidate, "payment_id"))
+                            && paymentSource.id().equals(text(payment, "record_id"))
+                            && paymentSource.identifier().equals(text(payment, "normalized_id"))
+                            && invoiceSource.id().equals(text(candidate, "invoice_id"))
+                            && invoiceSource.id().equals(text(invoice, "invoice_id"))
+                            && invoiceSource.customer().equals(text(invoice, "customer_id"))
+                            && invoiceSource.date().toString().equals(text(invoice, "invoice_date"))
+                            && paymentSource.date().toString().equals(text(payment, "event_date")));
+            JsonNode originalPayment = jsonField(payment, "raw_record");
+            require(
+                    mapper.valueToTree(paymentSource.fields())
+                                    .equals(originalPayment.path("fields"))
+                            && originalPayment.path("extra_fields").isEmpty()
+                            && Objects.equals(
+                                    paymentSource.fields().get("invoice_reference"),
+                                    nullableText(payment, "invoice_reference")));
+            require(
+                    "unmatched".equals(text(invoice, "status"))
+                            && !sources.linkedInvoices().contains(invoiceSource.identifier())
+                            && money(invoice, "confirmed_payment_minor").signum() == 0
+                            && money(invoice, "linked_payment_minor").signum() == 0
+                            && money(invoice, "overpayment_minor").signum() == 0
+                            && nonnegative(invoice, "linked_payment_count") == 0
+                            && amount.equals(money(invoice, "invoice_minor"))
+                            && amount.equals(money(invoice, "outstanding_minor")));
+
+            long distance =
+                    Math.abs(ChronoUnit.DAYS.between(invoiceSource.date(), paymentSource.date()));
+            require(
+                    distance <= request.reviewWindowDays()
+                            && distance == nonnegative(candidate, "date_distance_days")
                             && eligible.computeIfAbsent(paymentRow, ignored -> new HashSet<>())
                                     .add(invoiceRow));
+            validated.add(
+                    new CandidateEvidence(
+                            paymentRow, invoiceRow, currency, paymentSource.minor(), candidate));
         }
         for (JsonNode candidate : candidates) {
             require(
@@ -314,7 +390,7 @@ public class ResultValidator {
                     !CANDIDATE_CATEGORIES.contains(category)
                             || (category.equals("review_candidate") ? count == 1 : count > 1));
         }
-        return eligible;
+        return validated;
     }
 
     private void validateAdvisory(

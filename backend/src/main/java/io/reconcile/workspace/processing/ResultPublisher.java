@@ -109,18 +109,23 @@ public class ResultPublisher {
                     (run_id, exception_id, invoice_source_row, currency, amount_minor, payload)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb))
                 """,
-                result.candidates(),
+                validated.candidates(),
                 BATCH_SIZE,
                 (statement, row) -> {
-                    long line = row.get("invoice_source_row").longValue();
+                    long line = row.invoiceRow();
                     statement.setObject(1, runId);
-                    statement.setObject(
-                            2, paymentExceptions.get(row.get("payment_source_row").longValue()));
+                    statement.setObject(2, paymentExceptions.get(row.paymentRow()));
                     statement.setLong(3, line);
-                    statement.setString(4, row.get("currency").textValue());
-                    statement.setLong(5, Long.parseLong(row.get("amount_minor").textValue()));
+                    statement.setString(4, row.currency());
+                    statement.setLong(5, row.amountMinor());
                     statement.setString(
-                            6, json.write(Map.of("evidence", row, "invoice", invoices.get(line))));
+                            6,
+                            json.write(
+                                    Map.of(
+                                            "evidence",
+                                            row.payload(),
+                                            "invoice",
+                                            invoices.get(line))));
                 });
 
         batches.batchUpdate(
