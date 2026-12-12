@@ -69,17 +69,19 @@ Run `mvn -f backend/pom.xml spotless:apply` and `npm run format` in the frontend
 
 | Subsystem | Local result |
 | --- | --- |
-| Python 3.12 and DuckDB | 92 pytest tests passed with DuckDB 1.5.6 and 1.4.1. Ruff and mypy passed. The processor produced byte-identical deterministic reports to the standalone CLI with the same logical filenames. The deterministic and offline advisory benchmarks ran successfully. |
-| Java 21 and PostgreSQL 17.9 | Maven verification passed 9 unit and 7 integration tests. Both Flyway migrations ran against local PostgreSQL. Tests exercised job claims, lease recovery, retry, publication rollback, stale decisions, competing allocations, audit consistency, and the live Python processor. |
+| Python 3.12 and DuckDB | 96 pytest tests passed with DuckDB 1.5.6 and 1.4.1. Ruff and mypy passed in both environments. The built wheel generated the sample reports on installation. The processor and standalone CLI produced byte-identical deterministic CSVs with the same logical filenames. The deterministic and offline advisory benchmark smoke runs completed. |
+| Java 21 and PostgreSQL 17.9 | Maven verification passed 9 unit and 22 integration tests against local PostgreSQL and the Python processor. Coverage includes strict review command tokens, source-backed candidate validation, job leases, publication rollback, competing allocations, and audit consistency. |
 | Angular | 5 tests passed, along with ESLint, Prettier, TypeScript checks, and the production build. |
-| Playwright and Nginx | Both browser workflows passed with the compiled Angular bundle and real local services. The tests exercised CSV failure reporting and import through investigation, conflict refresh, exact settlement, audit, and immutable report download. Swagger UI and OpenAPI were reachable through Nginx. |
-| Docker and GitHub Actions | Compose configuration validation passed. The Windows verification host had no Docker daemon, so local container builds, Testcontainers startup, and the Compose launch could not run. GitHub Actions is configured to run those checks. |
+| Playwright and Nginx | Both workflows passed in Chrome with the production Angular bundle and local Java, PostgreSQL, and Python services behind Nginx. Coverage includes failed CSV imports and history, stale review refresh, exact settlement, invoice-side allocation filtering and detail, audit, and byte-identical report download after settlement. Swagger UI and OpenAPI responded through Nginx. |
+| Docker and GitHub Actions | Compose configuration and workflow lint passed. The Windows host lacked a Docker daemon. Image builds, Compose startup, Testcontainers startup, and browser verification against the Compose origin await hosted CI. The workflow runs Maven with mandatory PostgreSQL coverage and starts Compose with `up --build --wait` before the browser tests. |
 
-The AI-disabled workflow and unavailable-provider behaviour were verified. Live model inference remains covered by the existing standalone evaluation documentation.
+The AI-disabled run, the run configured with an unreachable provider, and the bounded local Ollama/Llama 3 attempt all completed through the workspace. The latter two recorded provider unavailability. All three produced identical balances and six deterministic CSVs. Successful live V3 structured inference remains unverified. The standalone AI evaluation in the README records earlier benchmark results.
 
 ## Dependency decisions
 
 Java 21 is the application compilation and runtime target. Spring Boot 4.1 manages the application, Hibernate, Flyway, PostgreSQL JDBC, and test dependencies. springdoc 3.x supplies Swagger and OpenAPI. PostgreSQL 17 is the transactional target used by Compose and the real database integration tests. [Spring Boot 4.1.3](https://spring.io/blog/2026/11/20/spring-boot-4-1-3-available-now/) · [springdoc compatibility](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot).
+
+Java uses Apache Commons CSV to read the submitted records for candidate verification. ICU4J 73.2 supplies Unicode 15.0 case folding to match the Python 3.12 processor.
 
 Angular 21 is an LTS release. The application pins Angular, TypeScript 5.9, RxJS 7, and Playwright in the npm lockfile. Node 24 is used in development, CI, and Docker. [Angular version compatibility](https://angular.dev/reference/versions).
 

@@ -15,11 +15,13 @@ flowchart LR
 
 The pre-V3 baseline at `88e013e` passed all 85 pytest tests on Python 3.12. The existing engine owns CSV parsing, normalization, duplicate and overpayment handling, candidate eligibility, and the six authoritative export tables. Its SQL verifies record coverage and per-currency identities before the optional AI review runs. The provider and its response validator remain Python components. Benchmarks continue to measure the standalone engine and advisory methods.
 
-Java 21 and Spring Boot own submission, job leases, validated publication, investigation, and review. PostgreSQL stores the original input bytes and metadata, immutable engine results, downloadable artifacts, and subsequent review and allocation records. Flyway owns schema changes. Use Spring Data JPA for run reads and explicit SQL for claim fencing, conflict handling, and financial transactions. The Python processor has no application database credentials. It accepts bytes through a private versioned HTTP contract and returns results, provenance digests, and generated artifacts. Java publishes all results in one transaction after validation.
+Java 21 and Spring Boot own submission, job leases, validated publication, investigation, and review. PostgreSQL stores the original input bytes and metadata, immutable engine results, downloadable artifacts, and subsequent review and allocation records. Flyway owns schema changes. Use Spring Data JPA for run reads and explicit SQL for claim fencing, conflict handling, and financial transactions. The Python processor has no application database credentials. It accepts bytes through a private versioned HTTP contract and returns results, provenance digests, and generated artifacts. Java verifies candidate evidence against the stored source bytes and publishes all results in one transaction after validation.
 
 ## Financial authority
 
 The original engine result and artifacts are durable evidence. Human review changes workflow state. A separately requested exact allocation may link an accepted missing-reference payment to an originally unmatched invoice from its deterministic candidate set. It requires both sides to remain available, the same currency, and full equal amounts. This is an explicit V3 authorization supported by the existing full-settlement accounting model. The authoritative application view combines original confirmations with committed resolutions and applies the same delta to confirmed and unresolved totals in each currency.
+
+An explicit reference with contradictory normalized customer IDs produces a `customer_mismatch` payment exception. The engine excludes that payment from the referenced invoice's linked group. Other qualifying payments still form the group and determine its settlement outcome. Blank or absent payment customer IDs retain the existing eligibility behavior.
 
 General allocations, adjustments, reference corrections outside the candidate set, and reversal policy remain open accounting questions. The application can record evidence and review decisions for these cases. Optional AI recommendations remain advisory and carry no allocation authority.
 
@@ -63,11 +65,13 @@ stateDiagram-v2
 | Add note | Keeps the current state and appends a new decision version. |
 | Apply exact settlement | Explicitly authorizes the full payment against a still-available eligible invoice and closes the review. |
 
-Every command carries a UUID and the exception version the operator saw. The transaction locks the exception, checks command replay before checking the expected version, validates the transition, and commits the decision and audit event together. A stale version or competing invoice claim returns HTTP 409. The next version records each decision, including notes. Audit events carry the before and after state and the reason.
+Every command carries a UUID and the exception version the operator saw. The expected version and any supplied candidate source line use integer JSON tokens. The transaction locks the exception, checks command replay before checking the expected version, validates the transition, and commits the decision and audit event together. A stale version or competing invoice claim returns HTTP 409. The next version records each decision, including notes. Audit events carry the before and after state and the reason.
 
 An exact settlement requires a validated deterministic candidate for an accepted, unresolved missing-reference payment and an originally unmatched invoice. Amount and currency match exactly. The allocation transaction locks the invoice exception as well. Unique keys on the original payment exception and invoice source line prevent reuse within the run. A composite foreign key ties the allocation to the candidate's original amount and currency and another ties it to the explicit financial decision. A losing transaction rolls back its review decision and audit event.
 
 For each payment currency, current confirmed amounts increase by the resolution total and current unresolved amounts decrease by the same total. The accepted amount is unchanged. Source amounts fit in signed 64-bit minor units. Aggregate arithmetic uses DuckDB `HUGEINT`, PostgreSQL exact numerics, Java `BigInteger`, and TypeScript `BigInt`. AI advisory records have no path to allocation without an explicit operator command.
+
+The exception queue and detail show the original engine outcome alongside review allocation and workflow state. The queue can filter on each dimension. A payment-side decision can allocate an invoice while the invoice's own review workflow remains open. The current allocation is visible from either record.
 
 ## Scope
 

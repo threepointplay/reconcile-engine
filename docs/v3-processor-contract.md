@@ -32,6 +32,8 @@ Engine table column names retain their CSV spelling. Every non-null `*_minor` fi
 
 Java compares IDs, options, source fingerprints, per-currency accounting identities, evidence relationships, and the digest of every artifact before publishing. The database records a SHA-256 digest of the entire successful wire response. Original CSV bytes are independently downloadable. Source rows failing recoverable business rules still yield a successful job with exceptions.
 
+For each reported candidate, Java reads the stored CSV bytes and binds both physical source lines and original identifiers to eligible source records. It checks the missing reference, supplied customer consistency, exact positive minor-unit amounts, and currency. It computes the absolute day distance from the original dates, compares the reported distance, and enforces the run's review window. An invoice must have its full original balance and zero eligible explicit links, including links in an overpaid group. A contradictory customer disqualifies that payment's explicit link. Java uses the checked candidate amounts and source lines when publishing. Python still generates and counts candidates and produces the original reports.
+
 | HTTP outcome | Workspace handling |
 | --- | --- |
 | `200` | Validate the versioned result, then publish under the live job lease. Invalid results become terminal `INVALID_RESULT` failures. |

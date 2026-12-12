@@ -32,7 +32,13 @@ The workspace is single-user or shared by trusted operators on the same machine.
 
 [See the exception investigation workspace](docs/v3-investigation.png).
 
-V3 verification passed 92 Python tests, 16 Java tests with real PostgreSQL coverage, five Angular tests, and two Playwright workflows through Nginx. See the [verification matrix](docs/v3-development.md#recorded-verification) for the environments and coverage.
+V3 release verification passed 96 Python tests, 31 Java tests including 22 PostgreSQL integration tests, five Angular tests, and both Playwright workflows against the local Nginx stack. AI-disabled and unavailable-provider runs preserved the deterministic outputs. Live structured inference and Docker runtime verification remain open. See the [verification matrix](docs/v3-development.md#recorded-verification).
+
+## Run-scoped financial state
+
+Each run preserves the original input files, engine snapshot, and report downloads. The exception queue shows the original engine outcome, current review allocation, and review workflow state. A payment and invoice can be allocated by review while the original reports continue to show their outcomes at processing time.
+
+The application calculates current balances from the original engine confirmations and explicitly authorized exact settlements. Each settlement applies to one eligible payment and one invoice in the same run. Cross-run allocation and posting to external ledgers are outside the workspace's scope. See the [financial authority and scope](docs/v3-architecture.md#financial-authority).
 
 ## Standalone engine benchmarks
 
@@ -41,7 +47,7 @@ V3 verification passed 92 Python tests, 16 Java tests with real PostgreSQL cover
 | 45,000 synthetic records in 4.213 s | 8 of 12 labelled matches recovered | 85 passing tests, including 55 existing regressions |
 | Exact monetary accounting in integer cents | 66.7% recall and precision on 18 synthetic cases | All six authoritative CSVs byte-identical with and without AI in the live demo |
 
-The runtime excludes AI inference and report writing. AI results are exploratory, not held-out production performance: the LLM made four false recommendations and one response was rejected. Local inference incurred no API fees, but had a median review latency of 9.95 seconds per case. See [benchmark results](#measured-benchmark-results) and [limitations](#scope-and-limitations).
+These historical results cover the standalone engine and advisory benchmark. The deterministic runtime excludes AI inference and report writing. The 18-case development evaluation yielded four false recommendations and one rejected response. Local inference incurred no API fees and had a median review latency of 9.95 seconds per case. See [benchmark results](#measured-benchmark-results) and [limitations](#scope-and-limitations).
 
 ## Standalone engine architecture
 
@@ -92,7 +98,7 @@ The same run also surfaces duplicate exports, normalization collisions, missing 
 
 ## What it does
 
-- **Matches on evidence.** Confirms payments only when a normalized invoice reference uniquely identifies a valid invoice in the same currency.
+- **Matches on evidence.** A normalized invoice reference must uniquely identify a valid, same-currency invoice. If the payment supplies a customer ID, its normalized value must agree with the invoice's.
 - **Handles real settlement patterns.** Supports single payments, partial payments, and multiple payments against one invoice. Overpaid groups are flagged rather than automatically allocated.
 - **Makes exceptions actionable.** Separately identifies duplicates, invalid records, unknown or conflicting references, and optional review candidates for unreferenced payments.
 - **Preserves an audit trail.** Carries original identifiers, CSV source-line locations, amounts, matching rules, and exception reasons into the outputs.
@@ -132,7 +138,7 @@ Use `reconcile run --help` for options, including `--review-window-days N` (defa
 
 ## Optional AI exception review (V2)
 
-The AI review can rank eligible invoices for a human investigating a missing-reference payment. It runs after the existing SQL integrity checks and uses the same candidate list as `review_candidates.csv`. Only the deterministic pipeline can confirm a payment link or calculate a settlement.
+The standalone AI review can rank eligible invoices for a human investigating a missing-reference payment. It runs after the existing SQL integrity checks and uses the same candidate list as `review_candidates.csv`. Engine confirmations and balances come from the deterministic pipeline. The V3 application can record a separate, explicitly authorized exact settlement.
 
 ### Integration boundaries
 
@@ -212,15 +218,18 @@ The pipeline combines Python's CSV parsing and exact monetary validation with a 
 
 | Situation | Engine behavior |
 | --- | --- |
-| Valid unique invoice reference; same currency | Confirm eligible payment link(s). |
+| Valid unique invoice reference, same currency, and consistent supplied customer IDs | Include the payment in the invoice's eligible group. |
+| Explicit reference with contradictory normalized customer IDs | Preserve the payment as a `customer_mismatch` exception with its original reference and related invoice. |
 | Payments total less than invoice | Record confirmed links and the remaining invoice balance. |
 | Multiple payments total exactly the invoice | Confirm a split settlement. |
-| Linked payments exceed invoice amount | Flag the overpaid group; **all its payments remain unresolved** pending review. |
+| Eligible linked payments exceed invoice amount | Flag the overpaid group. All eligible linked payments in that group remain unresolved. |
 | Duplicate IDs or normalization collisions | Quarantine the entire affected identity group, including invalid rows. |
 | Missing invoice reference | Suggest candidates under strict amount/currency/date rules; **do not auto-match**. |
 | Unknown, invalid, duplicate, or cross-currency reference | Route to a specific exception category. |
 
 For review-only suggestions, an unreferenced payment must have the same currency and exact amount as a still-unmatched invoice, fall within the configured absolute date window, and match the normalized customer ID when one is supplied. **Even one suggested candidate is not automatically confirmed.**
+
+Customer consistency is evaluated per payment before grouping by invoice. Contradictory payments stay outside the group's payment count and balance. The remaining eligible payments can still produce a partial, exact, split, or overpaid outcome. A blank or absent payment customer ID keeps the existing explicit-reference behavior. Invoices require a customer ID.
 
 Identifiers use leading/trailing whitespace trimming and Unicode case folding; internal whitespace, punctuation, and leading zeros are retained. Distinct original IDs that normalize to one identifier are treated as ambiguous.
 
