@@ -43,7 +43,9 @@ record CandidateSources(
         Set<String> linked = new HashSet<>();
         for (Source payment : payments.values()) {
             Source invoice = byIdentifier.get(payment.reference());
-            if (invoice != null && payment.currency().equals(invoice.currency())) {
+            if (invoice != null
+                    && payment.currency().equals(invoice.currency())
+                    && payment.customerMatches(invoice)) {
                 linked.add(invoice.identifier());
             }
         }
@@ -177,5 +179,10 @@ record CandidateSources(
             LocalDate date,
             String currency,
             long minor,
-            Map<String, String> fields) {}
+            Map<String, String> fields) {
+
+        boolean customerMatches(Source invoice) {
+            return customerKey == null || customerKey.equals(invoice.customerKey());
+        }
+    }
 }

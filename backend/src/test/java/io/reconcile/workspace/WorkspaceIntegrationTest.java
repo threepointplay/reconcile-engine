@@ -427,6 +427,48 @@ class WorkspaceIntegrationTest {
     }
 
     @Test
+    void conflictingExplicitPaymentRemainsUnresolvedWithoutBlockingAnEligibleCandidate() {
+        requireProcessor();
+        String payments = PAYMENTS + "PAY-OTHER,INV-1,2026-01-02,15.00,CAD,C-2\n";
+        UUID run =
+                submission.submit(
+                        UUID.randomUUID(),
+                        source("invoices", INVOICES),
+                        source("payments", payments),
+                        7,
+                        false);
+        Claim claim = jobs.claim().orElseThrow();
+        var request = jobs.request(claim);
+
+        assertThat(
+                        publisher.publish(
+                                claim, validator.validate(request, processor.process(request))))
+                .isTrue();
+        var mismatch =
+                exceptions
+                        .list(run, "PAY-OTHER", "customer_mismatch", null, payment, null, 0, 5)
+                        .items()
+                        .getFirst();
+        assertThat(exceptions.detail(run, mismatch.id()).candidates()).isEmpty();
+        assertThat(runs.summary(run).metrics()).containsEntry("confirmed_payments", 0L);
+        assertThat(runs.summary(run).controls())
+                .filteredOn(control -> control.kind() == payment)
+                .singleElement()
+                .satisfies(control -> assertThat(control.unresolvedMinor()).isEqualTo("4500"));
+        var candidate =
+                exceptions
+                        .list(run, "PAY-1", "review_candidate", null, payment, null, 0, 5)
+                        .items()
+                        .getFirst();
+        assertThat(
+                        reviewOutcome(
+                                run,
+                                candidate.id(),
+                                command(ReviewAction.APPLY_EXACT_MATCH, 0, 2L)))
+                .isEqualTo("APPLIED");
+    }
+
+    @Test
     void concurrentExactSettlementsAllowOneInvoiceClaimAndLeaveOriginalControlsIntact()
             throws Exception {
         requireProcessor();

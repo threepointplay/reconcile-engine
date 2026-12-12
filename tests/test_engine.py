@@ -1,3 +1,4 @@
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -201,6 +202,72 @@ def test_optional_customer_narrows_review_and_never_promotes_an_orphan(tmp_path:
     (candidate,) = result.review_candidates.records()
     assert (candidate["payment_id"], candidate["invoice_id"]) == ("P1", "I1")
     assert not result.matches.rows
+
+
+def test_explicit_reference_cannot_override_a_customer_contradiction(tmp_path: Path) -> None:
+    inputs = _batch(
+        tmp_path,
+        "I1,Company A,2025-01-01,10,CAD\n",
+        "P1, i1 ,2025-01-01,10,CAD,Company B\n",
+    )
+    result = reconcile(*inputs)
+
+    assert not result.matches.rows
+    assert not result.review_candidates.rows
+    (invoice,) = result.invoice_status.records()
+    assert (invoice["status"], invoice["outstanding_minor"]) == ("unmatched", 1000)
+    mismatch = next(row for row in result.exceptions.records() if row["record_id"] == "P1")
+    assert mismatch["category"] == "customer_mismatch"
+    assert mismatch["related_invoice_id"] == "I1"
+    assert mismatch["invoice_reference"] == " i1 "
+    raw = mismatch["raw_record"]
+    assert isinstance(raw, str)
+    assert json.loads(raw)["fields"]["customer_id"] == "Company B"
+
+
+@pytest.mark.parametrize(
+    ("second_amount", "status", "confirmed", "outstanding", "unresolved"),
+    [
+        (2, "partial", 600, 400, 1000),
+        (6, "settled", 1000, 0, 1000),
+        (7, "overpaid", 0, None, 2100),
+    ],
+)
+def test_customer_contradictions_are_excluded_from_explicit_payment_groups(
+    tmp_path: Path,
+    second_amount: int,
+    status: str,
+    confirmed: int,
+    outstanding: int | None,
+    unresolved: int,
+) -> None:
+    inputs = _batch(
+        tmp_path,
+        "I1,Straße,2025-01-01,10,CAD\n",
+        "P1,I1,2025-01-01,4,CAD, STRASSE \n"
+        f"P2,I1,2025-01-01,{second_amount},CAD,\n"
+        "P3,I1,2025-01-01,10,CAD,Other\n",
+    )
+    result = reconcile(*inputs)
+
+    (invoice,) = result.invoice_status.records()
+    assert invoice["status"] == status
+    assert invoice["linked_payment_count"] == 2
+    assert invoice["linked_payment_minor"] == (4 + second_amount) * 100
+    assert invoice["confirmed_payment_minor"] == confirmed
+    assert invoice["outstanding_minor"] == outstanding
+    (control,) = [row for row in result.control_totals.records() if row["record_kind"] == "payment"]
+    assert (control["confirmed_minor"], control["unresolved_minor"]) == (confirmed, unresolved)
+    exceptions = {
+        row["record_id"]: row["category"]
+        for row in result.exceptions.records()
+        if row["record_kind"] == "payment"
+    }
+    assert exceptions == (
+        {"P1": "overpaid_payment", "P2": "overpaid_payment", "P3": "customer_mismatch"}
+        if status == "overpaid"
+        else {"P3": "customer_mismatch"}
+    )
 
 
 def test_overpaid_group_quarantines_even_individually_exact_payment(tmp_path: Path) -> None:

@@ -48,7 +48,8 @@ public class ResultValidator {
                     "invalid_reference",
                     "invalid_invoice_record",
                     "ambiguous_invoice_reference",
-                    "currency_mismatch");
+                    "currency_mismatch",
+                    "customer_mismatch");
     private static final Set<String> METRICS =
             Set.of(
                     "accepted_invoices",
@@ -336,10 +337,7 @@ public class ResultValidator {
                             && amount.equals(money(payment, "amount_minor"))
                             && paymentSource.reference() == null
                             && nullableText(payment, "normalized_reference") == null
-                            && (paymentSource.customerKey() == null
-                                    || paymentSource
-                                            .customerKey()
-                                            .equals(invoiceSource.customerKey()))
+                            && paymentSource.customerMatches(invoiceSource)
                             && paymentSource.id().equals(text(candidate, "payment_id"))
                             && paymentSource.id().equals(text(payment, "record_id"))
                             && paymentSource.identifier().equals(text(payment, "normalized_id"))
