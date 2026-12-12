@@ -2,9 +2,9 @@
 
 ## Compose
 
-From the repository root, run `docker compose up --build` and open `http://127.0.0.1:8080`. If the default port is in use, copy [.env.example](../.env.example) to `.env` and set `RECONCILE_PORT`. The browser origin serves the Angular app, `/api/v1`, and Swagger UI at `/swagger-ui/index.html`. Compose publishes only the loopback frontend port. PostgreSQL persists inputs, results, and audit history in the `workspace-db` volume. Ordinary `docker compose down` keeps that volume.
+Start Docker with the Compose v2 plugin. From the repository root, run `docker compose up --build` and open `http://127.0.0.1:8080`. If the default port is in use, copy [.env.example](../.env.example) to `.env` and set `RECONCILE_PORT`. The browser origin serves the Angular app, `/api/v1`, and Swagger UI at `/swagger-ui/index.html`. Compose publishes only the loopback frontend port. PostgreSQL persists inputs, results, and audit history in the `workspace-db` volume. Ordinary `docker compose down` keeps that volume.
 
-The default configuration is deterministic. For optional AI, configure `RECONCILE_AI_ENDPOINT`, `RECONCILE_AI_MODEL`, and, for a remote endpoint, `RECONCILE_AI_API_KEY` in the processor environment. The existing provider allows same-host loopback HTTP or HTTPS with a remote key. A separate container's HTTP endpoint is outside that policy. The browser must also request AI at import. The workspace caps advisory requests at five per run and per-request provider timeout at 20 seconds. An unavailable provider produces advisory abstention or unavailability evidence and the deterministic job can still complete.
+The default configuration is deterministic. To enable the Chat Completions-compatible client, set `RECONCILE_AI_ENDPOINT`, `RECONCILE_AI_MODEL`, and the hosted HTTPS `RECONCILE_AI_API_KEY` in the processor environment. Compose reads these values from `.env` or the shell. Use a Chat Completions endpoint such as `https://provider.example/v1/chat/completions`. For HTTP, the provider must be reachable on the processor's own loopback interface. For a model running on the host, the local component setup below lets Python reach a host loopback endpoint such as Ollama. Select **Request AI recommendations** at import. The workspace caps calls at five per run and uses `RECONCILE_AI_TIMEOUT` up to a 20-second limit per request. Provider failures produce unavailable advisory results while the deterministic job can complete. [LLM integration and provider settings](llm-evaluation.md)
 
 ## Run the components locally
 
@@ -67,15 +67,19 @@ Run `mvn -f backend/pom.xml spotless:apply` and `npm run format` in the frontend
 
 ## Recorded verification
 
+The V3 release commit `4d89f02` passed all five hosted jobs. The backend job ran Java against Testcontainers PostgreSQL and the live Python processor. The Compose job built the service images, waited for health checks, and passed both Playwright workflows through the running stack. [GitHub Actions run](https://github.com/threepointplay/reconcile-engine/actions/runs/48919092454) · [Compose job steps](https://github.com/threepointplay/reconcile-engine/actions/runs/48919092454/job/150453449461)
+
+The local release suites covered **134 distinct automated tests**. The Python dependency matrix repeats the same 96 tests.
+
 | Subsystem | Local result |
 | --- | --- |
 | Python 3.12 and DuckDB | 96 pytest tests passed with DuckDB 1.5.6 and 1.4.1. Ruff and mypy passed in both environments. The built wheel generated the sample reports on installation. The processor and standalone CLI produced byte-identical deterministic CSVs with the same logical filenames. The deterministic and offline advisory benchmark smoke runs completed. |
 | Java 21 and PostgreSQL 17.9 | Maven verification passed 9 unit and 22 integration tests against local PostgreSQL and the Python processor. Coverage includes strict review command tokens, source-backed candidate validation, job leases, publication rollback, competing allocations, and audit consistency. |
 | Angular | 5 tests passed, along with ESLint, Prettier, TypeScript checks, and the production build. |
 | Playwright and Nginx | Both workflows passed in Chrome with the production Angular bundle and local Java, PostgreSQL, and Python services behind Nginx. Coverage includes failed CSV imports and history, stale review refresh, exact settlement, invoice-side allocation filtering and detail, audit, and byte-identical report download after settlement. Swagger UI and OpenAPI responded through Nginx. |
-| Docker and GitHub Actions | Compose configuration and workflow lint passed. The Windows host lacked a Docker daemon. Image builds, Compose startup, Testcontainers startup, and browser verification against the Compose origin await hosted CI. The workflow runs Maven with mandatory PostgreSQL coverage and starts Compose with `up --build --wait` before the browser tests. |
+| Docker | Compose configuration and workflow lint passed locally. The Windows verification host lacked a Docker daemon. Runtime coverage comes from the hosted run above. |
 
-The AI-disabled run, the run configured with an unreachable provider, and the bounded local Ollama/Llama 3 attempt all completed through the workspace. The latter two recorded provider unavailability. All three produced identical balances and six deterministic CSVs. Successful live V3 structured inference remains unverified. The standalone AI evaluation in the README records earlier benchmark results.
+The AI-disabled run, the run configured with an unreachable provider, and the bounded local Ollama/Llama 3 attempt all completed through the workspace. The latter two recorded provider unavailability. All three produced identical balances and six deterministic CSVs. Successful live V3 structured inference remains unverified. [Historical live standalone LLM experiments](llm-evaluation.md#historical-measured-benchmark-results)
 
 ## Dependency decisions
 

@@ -2,14 +2,7 @@
 
 V3 runs as a local, single-workspace financial operations application. The Angular workspace imports two CSVs, follows reconciliation progress, and provides persistent exception investigation and audit history. The standalone CLI remains a supported entry point to the same engine.
 
-```mermaid
-flowchart LR
-    Browser[Angular workspace] --> API[Spring Boot API and worker]
-    API --> Database[(PostgreSQL)]
-    API -->|Private HTTP v1| Processor[Python processor]
-    Processor --> Engine[Existing DuckDB pipeline]
-    Processor -. Optional review .-> AI[Chat Completions provider]
-```
+The [system diagram](../README.md#system-architecture) shows the browser and REST paths, PostgreSQL transaction boundary, and private processing API. The Python processor can call a local or hosted Chat Completions-compatible endpoint for optional candidate ranking. [LLM implementation and safeguards](llm-evaluation.md)
 
 ## Baseline and boundaries
 
