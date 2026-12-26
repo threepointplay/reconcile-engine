@@ -23,11 +23,17 @@ class MatchingController {
     private final FinanceStore store;
     private final WorkspaceMatching matching;
     private final WorkspaceExports exports;
+    private final ProposalAdvice advice;
 
-    MatchingController(FinanceStore store, WorkspaceMatching matching, WorkspaceExports exports) {
+    MatchingController(
+            FinanceStore store,
+            WorkspaceMatching matching,
+            WorkspaceExports exports,
+            ProposalAdvice advice) {
         this.store = store;
         this.matching = matching;
         this.exports = exports;
+        this.advice = advice;
     }
 
     @PostMapping("/runs")
@@ -76,6 +82,11 @@ class MatchingController {
             @PathVariable UUID exception,
             @RequestBody ReviewCommand command) {
         return matching.review(workspace, exception, command);
+    }
+
+    @PostMapping("/exceptions/{exception}/advice")
+    ProposalAdvice.Advice advice(@PathVariable UUID workspace, @PathVariable UUID exception) {
+        return advice.suggest(workspace, exception);
     }
 
     @GetMapping("/reviews")

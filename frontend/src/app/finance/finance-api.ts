@@ -120,6 +120,17 @@ export interface ExceptionCase {
 
 export type ReviewAction = 'CONFIRM' | 'REJECT' | 'DISMISS';
 
+export interface AdvisoryRank {
+  mode: 'off' | 'mock' | 'live';
+  status: 'disabled' | 'recommended' | 'unavailable' | 'abstained';
+  reason: string | null;
+  ranked: string[];
+  model: string | null;
+  latencyMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
 export interface ReviewCommand {
   proposalId: string | null;
   action: ReviewAction;
@@ -306,6 +317,12 @@ export class FinanceApi {
   decisions(id: string, page = 0) {
     return firstValueFrom(
       this.http.get<Page<Decision>>(`${this.url(id)}/reviews`, { params: { page } }),
+    );
+  }
+
+  advice(id: string, exception: string) {
+    return firstValueFrom(
+      this.http.post<AdvisoryRank>(`${this.url(id)}/exceptions/${exception}/advice`, {}),
     );
   }
 

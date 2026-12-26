@@ -1,0 +1,29 @@
+# V4 advisory ranking and evaluation
+
+The exception queue offers optional advisory ranking for open proposals. The application derives candidate evidence before contacting a provider, validates that each group still fits the available balances, and supplies case-local aliases and four structured features. The provider can rank existing proposals or abstain. Angular shows the recommendation and its mode. The operator still verifies remittance, previews the current balances and records a reason to post a settlement.
+
+## Configuration and data
+
+| Setting | Behavior |
+| --- | --- |
+| `RECONCILE_V4_AI_MODE=off` | Default. Manual review and deterministic reconciliation remain available. |
+| `RECONCILE_V4_AI_MODE=mock` | Runs a deterministic rule-based provider offline. The workspace marks the result as **Simulated advisory**. |
+| `RECONCILE_V4_AI_MODE=live` | Uses the existing Chat Completions adapter with `RECONCILE_AI_ENDPOINT`, `RECONCILE_AI_MODEL` and, for hosted inference, `RECONCILE_AI_API_KEY`. |
+
+The processor receives a case-local proposal alias, an evidence code, the allocation edge count and the maximum number of days from invoice to payment. Source files, record identifiers, customer IDs, currency, amounts, calendar dates and audit reasons stay inside the workspace. A live endpoint sees the configured model request, these features and the static prompt. Credentials belong in backend-side environment settings. External inference requires explicitly selecting live mode and requesting ranking for a case. V3 review remains available on its original screen with its own data policy. [V3 data policy](llm-evaluation.md)
+
+The provider returns a bounded JSON structure with ranked aliases and/or an abstention. The validator rejects unknown or duplicate aliases, mismatched evidence, malformed JSON, unsupported fields and contradictory outputs. A second capability check in Java verifies that each cited proposal still qualifies, and a subsequent commit goes through the normal financial controls. Provider errors, malformed responses, unavailable credentials and timeouts leave the original proposal list available. The V4 processor caps the provider's configured network timeout at 17 seconds. Java bounds the internal service request and response.
+
+## Evaluation
+
+The [evaluation corpus](../examples/evaluation/v4-advisory.json) includes 14 labelled synthetic cases covering supported, unsupported and ambiguous associations. Prompt instructions use a separate evidence rubric. The evaluation examples are absent from the prompt. Invalid response, provider failure and privacy-boundary cases are exercised separately in [advisory tests](../tests/test_group_advice.py).
+
+```sh
+python scripts/benchmark_group_advice.py
+# After authorizing the configured provider, run the same synthetic cases through it.
+python scripts/benchmark_group_advice.py --live
+```
+
+Metrics use the first ranked proposal. Precision is correct recommendations divided by all recommendations. Recall is correct recommendations divided by labelled associations. The incorrect rate divides wrong recommendations by all cases. The script reports explicit abstentions and provider failures separately, and reports latency and token usage when the provider supplies them. The small synthetic sample measures behavior on the supplied scenarios. It does not establish typical accuracy on operator data.
+
+[Offline and live results](../README.md#measured-results) · [Ranking and validation](../src/reconcile_engine/group_advice.py) · [Provider adapter](../src/reconcile_engine/ai_provider.py) · [Java advisory boundary](../backend/src/main/java/io/reconcile/workspace/finance/ProposalAdvice.java)

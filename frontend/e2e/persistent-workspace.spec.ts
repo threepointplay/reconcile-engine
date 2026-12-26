@@ -106,4 +106,9 @@ test('opens the seeded offline sample and exposes cross-batch results and audit 
   await sections(page).getByRole('link', { name: 'Exceptions', exact: true }).click();
   await page.getByRole('button', { name: 'Ambiguous group', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Proposal 2', exact: true })).toBeVisible();
+  if (process.env['E2E_ADVISORY_MODE'] === 'mock') {
+    await page.getByRole('button', { name: 'Request advisory ranking' }).click();
+    await expect(page.getByText('Simulated advisory', { exact: true })).toBeVisible();
+    await expect(page.getByText(/No proposal recommended/)).toBeVisible();
+  }
 });

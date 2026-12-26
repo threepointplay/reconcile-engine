@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { messageFor, Page } from '../shared/api';
 import { LabelPipe, MinorPipe, Pagination, Status } from '../shared/presentation';
 import {
+  AdvisoryRank,
   BalancePreview,
   ExceptionCase,
   FinanceApi,
@@ -176,6 +177,43 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               </label>
             </div>
           }
+          @if (item.reviewState === 'OPEN' && item.proposals.length) {
+            <div class="finance-actions">
+              <button
+                class="button"
+                type="button"
+                [disabled]="advising() || busy()"
+                (click)="requestAdvice()"
+              >
+                {{ advising() ? 'Requesting advisory…' : 'Request advisory ranking' }}
+              </button>
+            </div>
+            @if (advice(); as result) {
+              <div class="notice" role="status">
+                @if (result.mode === 'mock') {
+                  <strong>Simulated advisory</strong>
+                } @else if (result.mode === 'live') {
+                  <strong>Model advisory</strong>
+                }
+                @switch (result.status) {
+                  @case ('recommended') {
+                    <p>Suggested order {{ rankLabels(item, result) }}. Verify against the remittance.</p>
+                  }
+                  @case ('abstained') {
+                    <p>No proposal recommended. {{ result.reason | label }}</p>
+                  }
+                  @case ('disabled') {
+                    <p>Advisory ranking is disabled.</p>
+                  }
+                  @case ('unavailable') {
+                    <p>
+                      Advisory ranking is unavailable. The evidence and review controls are available.
+                    </p>
+                  }
+                }
+              </div>
+            }
+          }
           @for (candidate of item.proposals; track candidate.id; let index = $index) {
             <section class="finance-candidate" [attr.aria-label]="'Proposal ' + (index + 1)">
               <h3>Proposal {{ index + 1 }}</h3>
@@ -257,6 +295,8 @@ export class FinanceExceptions {
   readonly cases = signal<Page<ExceptionCase> | null>(null);
   readonly active = signal<ExceptionCase | null>(null);
   readonly balancePreview = signal<{ proposalId: string; value: BalancePreview } | null>(null);
+  readonly advice = signal<AdvisoryRank | null>(null);
+  readonly advising = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly saved = signal('');
@@ -312,9 +352,32 @@ export class FinanceExceptions {
   open(item: ExceptionCase) {
     this.active.set(item);
     this.balancePreview.set(null);
+    this.advice.set(null);
     this.reason = '';
     this.error.set('');
     this.saved.set('');
+  }
+
+  rankLabels(item: ExceptionCase, advice: AdvisoryRank) {
+    return advice.ranked
+      .map((id) => `proposal ${item.proposals.findIndex((candidate) => candidate.id === id) + 1}`)
+      .join(', ');
+  }
+
+  async requestAdvice() {
+    const item = this.active();
+    if (!item) return;
+    this.advising.set(true);
+    this.advice.set(null);
+    this.error.set('');
+    try {
+      const result = await this.api.advice(this.id, item.id);
+      if (this.active()?.id === item.id) this.advice.set(result);
+    } catch (error) {
+      this.error.set(messageFor(error));
+    } finally {
+      this.advising.set(false);
+    }
   }
 
   canReview() {
@@ -363,6 +426,7 @@ export class FinanceExceptions {
       await this.api.review(this.id, item.id, this.key.for([item.id, command]), command);
       this.key.clear();
       this.balancePreview.set(null);
+      this.advice.set(null);
       this.reason = '';
       await this.load(this.cases()?.page ?? 0);
       this.saved.set(

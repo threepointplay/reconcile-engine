@@ -19,6 +19,7 @@ from .ai_provider import ChatCompletionsProvider
 from .ai_review import analyze, review_cases, review_table
 from .domain import InputError, IntegrityError, RecordKind, Settings, SourceRow, Table
 from .engine import reconcile
+from .group_advice import advise
 from .ingestion import read_csv_bytes
 from .reporting import AI_CSV, REPORT_FILENAMES, write_reports
 
@@ -144,17 +145,18 @@ def application(environ: WSGIEnvironment, start: StartResponse) -> list[bytes]:
     method = environ["REQUEST_METHOD"]
     if path == "/health" and method == "GET":
         return _respond(start, "200 OK", {"status": "UP"})
-    if path != "/internal/v1/reconciliations" or method != "POST":
+    advisory = path == "/internal/v4/advice"
+    if path not in {"/internal/v1/reconciliations", "/internal/v4/advice"} or method != "POST":
         return _respond(start, "404 Not Found", {"code": "NOT_FOUND"})
 
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
-        if not 0 < length <= MAX_REQUEST_BYTES:
+        if not 0 < length <= (16_384 if advisory else MAX_REQUEST_BYTES):
             return _respond(start, "413 Content Too Large", {"code": "REQUEST_SIZE"})
 
         body = environ["wsgi.input"].read(length)
         document = json.loads(body)
-        result = process(document)
+        result = advise(document) if advisory else process(document)
         payload = json.dumps(result, default=str, ensure_ascii=True).encode("ascii")
         if len(payload) > MAX_RESULT_BYTES:
             raise InputError("Result size exceeds the workspace limit.")
