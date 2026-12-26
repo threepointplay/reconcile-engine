@@ -24,6 +24,8 @@ python scripts/benchmark_group_advice.py
 python scripts/benchmark_group_advice.py --live
 ```
 
-Metrics use the first ranked proposal. Precision is correct recommendations divided by all recommendations. Recall is correct recommendations divided by labelled associations. The incorrect rate divides wrong recommendations by all cases. The script reports explicit abstentions and provider failures separately, and reports latency and token usage when the provider supplies them. The small synthetic sample measures behavior on the supplied scenarios. It does not establish typical accuracy on operator data.
+Metrics use the first ranked proposal. Precision is correct recommendations divided by all recommendations. Recall is correct recommendations divided by labelled associations. The incorrect rate divides wrong recommendations by all cases. The script reports explicit abstentions and provider failures separately, and reports latency and token usage when the provider supplies them. The sample measures behavior on the supplied synthetic cases. Accuracy on operator data remains unmeasured.
+
+The local Ollama and `llama3:latest` run made zero recommendations and produced 11 schema-valid abstentions from 12 provider calls. One call failed validation or transport, and two additional corpus cases had no eligible proposals. The adapter reported 1,748 input and 252 output tokens and a 6.936-second median latency. A separate end-to-end live request through Java and the Python processor returned a structured abstention in 13.058 seconds with 164 input and 20 output tokens.
 
 [Offline and live results](../README.md#measured-results) · [Ranking and validation](../src/reconcile_engine/group_advice.py) · [Provider adapter](../src/reconcile_engine/ai_provider.py) · [Java advisory boundary](../backend/src/main/java/io/reconcile/workspace/finance/ProposalAdvice.java)

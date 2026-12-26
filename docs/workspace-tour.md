@@ -1,4 +1,4 @@
-# Workspace tour
+# V3 workspace tour
 
 These screens show the running V3 application with the bundled synthetic invoice and payment exports. [Run the demo](../README.md#run-the-application)
 
@@ -16,4 +16,4 @@ These screens show the running V3 application with the bundled synthetic invoice
 
 ![Audit log showing the authorized USD 77.00 exact settlement, the review note, and the processing lifecycle](screenshots/v3-audit.png)
 
-*Audit log. The operator’s note, settlement reason, and USD 77.00 allocation appear alongside the job lifecycle. The allocation is reflected in the current balances in the [overview](../README.md#the-workspace).*
+*Audit log. The operator’s note, settlement reason, and USD 77.00 allocation appear alongside the job lifecycle. The same allocation is visible in the V3 balances. [V3 overview screenshot](v3-overview.png)*
