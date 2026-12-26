@@ -105,6 +105,54 @@ class AllocationService {
                 type,
                 actor,
                 reason);
+        insertEdges(
+                workspace,
+                type,
+                checked,
+                lines.stream().map(line -> new Posting(operation, line)).toList());
+        store.assertControls(workspace);
+        store.changed(workspace);
+    }
+
+    List<UUID> postAutomatic(UUID workspace, List<WorkspaceMatcher.Proposal> proposals) {
+        if (proposals.isEmpty()) return List.of();
+        List<Edge> edges =
+                proposals.stream().flatMap(proposal -> proposal.edges().stream()).toList();
+        Checked checked = validate(workspace, edges);
+        record Operation(UUID id, WorkspaceMatcher.Proposal proposal) {}
+        List<Operation> operations =
+                proposals.stream()
+                        .map(proposal -> new Operation(UUID.randomUUID(), proposal))
+                        .toList();
+        store.jdbc.batchUpdate(
+                """
+                INSERT INTO workspace_settlement (workspace_id, id, request_sha256, type, actor, reason)
+                VALUES (?, ?, ?, 'AUTOMATIC', 'reconciliation-engine', ?)
+                """,
+                operations,
+                MAX_LINES,
+                (statement, operation) -> {
+                    statement.setObject(1, workspace);
+                    statement.setObject(2, operation.id());
+                    statement.setString(3, digest(operation.proposal().edges()));
+                    statement.setString(4, operation.proposal().evidence());
+                });
+        insertEdges(
+                workspace,
+                "AUTOMATIC",
+                checked,
+                operations.stream()
+                        .flatMap(
+                                operation ->
+                                        operation.proposal().edges().stream()
+                                                .map(edge -> new Posting(operation.id(), edge)))
+                        .toList());
+        store.assertControls(workspace);
+        store.changed(workspace);
+        return operations.stream().map(Operation::id).toList();
+    }
+
+    private void insertEdges(UUID workspace, String type, Checked checked, List<Posting> lines) {
         store.jdbc.batchUpdate(
                 """
                 INSERT INTO workspace_allocation (workspace_id, settlement_id, settlement_type, payment_id,
@@ -112,17 +160,16 @@ class AllocationService {
                 """,
                 lines,
                 MAX_LINES,
-                (statement, line) -> {
+                (statement, posting) -> {
+                    Edge line = posting.edge();
                     statement.setObject(1, workspace);
-                    statement.setObject(2, operation);
+                    statement.setObject(2, posting.settlement());
                     statement.setString(3, type);
                     statement.setObject(4, line.payment());
                     statement.setObject(5, line.invoice());
                     statement.setLong(6, line.amount());
                     statement.setString(7, checked.accounts().get(line.payment()).currency());
                 });
-        store.assertControls(workspace);
-        store.changed(workspace);
     }
 
     private Checked validate(UUID workspace, List<Edge> lines) {
@@ -291,6 +338,8 @@ class AllocationService {
     }
 
     record Edge(UUID payment, UUID invoice, long amount) {}
+
+    private record Posting(UUID settlement, Edge edge) {}
 
     private record Pair(UUID payment, UUID invoice) {}
 

@@ -432,6 +432,111 @@ class WorkspaceIntegrationTest {
         }
     }
 
+    @Test
+    void reconcilesAcrossBatchesAndRoutesAmbiguousGroupsToReviewedDecisions() throws Exception {
+        String workspace = persistentWorkspace();
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "invoice",
+                """
+                invoice_id,customer_id,invoice_date,amount,currency
+                IN-A,ref,2026-01-01,40.00,CAD
+                IN-B,ref,2026-01-01,60.00,CAD
+                AM-A,amb,2026-01-01,30.00,CAD
+                AM-B,amb,2026-01-01,30.00,CAD
+                """,
+                "{}");
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "payment",
+                """
+                payment_id,customer_id,payment_date,amount,currency,invoice_reference
+                PM-REF,ref,2026-01-02,100.00,CAD,IN-A;IN-B
+                PM-AMB,amb,2026-01-02,30.00,CAD,
+                """,
+                "{}");
+        String run = UUID.randomUUID().toString();
+        var payload =
+                mapper.writeValueAsString(
+                        Map.of("requestId", run, "windowDays", 30, "autoReferences", true));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(
+                            post(workspace + "/runs")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(payload))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.snapshot.automaticAllocations").value(2))
+                    .andExpect(jsonPath("$.snapshot.automaticGroups").value(1));
+        }
+        var queue =
+                mvc.perform(
+                                get(workspace + "/runs/" + run + "/exceptions")
+                                        .param("search", "PM-AMB"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items[0].category").value("AMBIGUOUS_GROUP"))
+                        .andExpect(jsonPath("$.items[0].proposals.length()").value(2))
+                        .andReturn();
+        var item = mapper.readTree(queue.getResponse().getContentAsString()).at("/items/0");
+        String exception = workspace + "/exceptions/" + item.path("id").asText() + "/reviews";
+        var first = item.at("/proposals/0");
+        var second = item.at("/proposals/1");
+        mvc.perform(
+                        post(exception)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                Map.of(
+                                                        "requestId",
+                                                        UUID.randomUUID(),
+                                                        "action",
+                                                        "REJECT",
+                                                        "proposalId",
+                                                        first.path("id").asText(),
+                                                        "actor",
+                                                        "Reviewer",
+                                                        "reason",
+                                                        "Different invoice listed on remittance"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingState").value("OPEN"));
+        var preview =
+                mvc.perform(
+                                post(workspace + "/allocations/preview")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(second.path("lines").toString()))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        long revision =
+                mapper.readTree(preview.getResponse().getContentAsString())
+                        .path("revision")
+                        .asLong();
+        var approval =
+                mapper.writeValueAsString(
+                        Map.of(
+                                "requestId",
+                                UUID.randomUUID(),
+                                "action",
+                                "CONFIRM",
+                                "proposalId",
+                                second.path("id").asText(),
+                                "actor",
+                                "Reviewer",
+                                "reason",
+                                "Verified remittance",
+                                "expectedRevision",
+                                revision));
+        mvc.perform(post(exception).contentType(MediaType.APPLICATION_JSON).content(approval))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingState").value("CONFIRMED"));
+        mvc.perform(get(workspace + "/reviews"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        mvc.perform(get(workspace + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].allocated").value("13000"));
+    }
+
     @AfterAll
     static void stopContainer() {
         if (container != null) {
