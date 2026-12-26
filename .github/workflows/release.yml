@@ -1,0 +1,99 @@
+name: Release images
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, for example v4.0.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate version and check that the tag is unused
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "v$(jq -r .version frontend/package.json)" = "$VERSION"
+          test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("backend/pom.xml").findtext("{*}version"))')" = "$VERSION"
+          published_tag="$(git ls-remote --tags origin "refs/tags/$VERSION")"
+          test -z "$published_tag"
+
+  verify:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      RECONCILE_VERSION: ${{ inputs.version }}
+      RECONCILE_IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: ${{ env.RECONCILE_IMAGE_PREFIX }}-backend:${{ env.RECONCILE_VERSION }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: ${{ env.RECONCILE_IMAGE_PREFIX }}-frontend:${{ env.RECONCILE_VERSION }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/processor.Dockerfile
+          push: true
+          tags: ${{ env.RECONCILE_IMAGE_PREFIX }}-processor:${{ env.RECONCILE_VERSION }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - name: Verify and package the prebuilt release configuration
+        run: |
+          trap 'docker compose -p reconcile-package -f deploy/compose.release.yaml down --volumes' EXIT
+          docker compose -p reconcile-package -f deploy/compose.release.yaml up --wait --wait-timeout 180
+          curl --fail --silent http://127.0.0.1:8080/health
+          curl --fail --silent -X POST http://127.0.0.1:8080/api/v4/workspaces/demo | jq -e '.name == "Sample workspace"'
+          mkdir -p release
+          sed -e "s|ghcr.io/threepointplay/reconcile-engine|$RECONCILE_IMAGE_PREFIX|g" \
+            -e "s|RECONCILE_VERSION:-v4.0.0|RECONCILE_VERSION:-$RECONCILE_VERSION|g" \
+            deploy/compose.release.yaml > release/compose.yaml
+          cp .env.example release/.env.example
+          cp docs/v4-deployment.md release/START.md
+          cp docs/v4-advisory.md release/v4-advisory.md
+          (cd release && zip -q "../reconcile-engine-$RECONCILE_VERSION.zip" compose.yaml .env.example START.md v4-advisory.md)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reconcile-engine-${{ env.RECONCILE_VERSION }}
+          path: |
+            release/compose.yaml
+            reconcile-engine-${{ env.RECONCILE_VERSION }}.zip
+      - name: Create a draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RECONCILE_VERSION" release/compose.yaml "reconcile-engine-$RECONCILE_VERSION.zip" \
+            --target "$GITHUB_SHA" --draft --title "Reconcile Engine $RECONCILE_VERSION" --generate-notes
