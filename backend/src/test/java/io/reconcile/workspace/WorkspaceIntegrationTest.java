@@ -14,6 +14,10 @@ import io.reconcile.workspace.api.ApiModels.Decision;
 import io.reconcile.workspace.api.ApiModels.JobStatus;
 import io.reconcile.workspace.api.ApiModels.ReviewAction;
 import io.reconcile.workspace.api.ApiModels.ReviewCommand;
+import io.reconcile.workspace.finance.FinanceModels.AllocationCommand;
+import io.reconcile.workspace.finance.FinanceModels.AllocationLine;
+import io.reconcile.workspace.finance.FinanceModels.CreateWorkspace;
+import io.reconcile.workspace.finance.FinanceModels.ReversalCommand;
 import io.reconcile.workspace.persistence.Fingerprints;
 import io.reconcile.workspace.processing.JobQueue;
 import io.reconcile.workspace.processing.JobQueue.Claim;
@@ -33,6 +37,7 @@ import io.reconcile.workspace.runs.RunSubmission;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +45,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,6 +89,7 @@ class WorkspaceIntegrationTest {
     private static PostgreSQLContainer container;
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
     @Autowired private MockMvc mvc;
     @Autowired private RunSubmission submission;
     @Autowired private RunQueries runs;
@@ -135,6 +143,293 @@ class WorkspaceIntegrationTest {
     @BeforeEach
     void clearTestRows() {
         jdbc.execute("TRUNCATE reconciliation_run CASCADE");
+        jdbc.execute("TRUNCATE reconciliation_workspace CASCADE");
+    }
+
+    @Test
+    void upgradesExistingV3SchemaWithoutPostingLegacyRunBalances() {
+        String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway.configure().dataSource(dataSource).schemas(schema).target("2").load().migrate();
+        UUID run = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO "
+                        + schema
+                        + ".reconciliation_run "
+                        + "(id, submission_key, request_sha256, review_window_days, ai_enabled) VALUES (?, ?, ?, 7, false)",
+                run,
+                UUID.randomUUID(),
+                "a".repeat(64));
+        jdbc.update(
+                "INSERT INTO "
+                        + schema
+                        + ".run_input (run_id, kind, filename, sha256, content) VALUES (?, 'invoice', 'legacy.csv', ?, ?)",
+                run,
+                "b".repeat(64),
+                INVOICES.getBytes(StandardCharsets.UTF_8));
+        Flyway upgraded = Flyway.configure().dataSource(dataSource).schemas(schema).load();
+        upgraded.migrate();
+        upgraded.validate();
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT content FROM " + schema + ".run_input WHERE run_id = ?",
+                                byte[].class,
+                                run))
+                .isEqualTo(INVOICES.getBytes(StandardCharsets.UTF_8));
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT count(*) FROM " + schema + ".workspace_record", Long.class))
+                .isZero();
+    }
+
+    @Test
+    void persistentImportPreviewsMapsAndDeduplicatesWithoutOverwritingFacts() throws Exception {
+        String workspace = persistentWorkspace();
+        String csv = "Ref,Customer,Issued,Value,Code\nI-1,C,2026-03-01,123.45,CAD\n";
+        String mapping =
+                """
+                {"invoice_id":"Ref","customer_id":"Customer","invoice_date":"Issued","amount":"Value","currency":"Code"}
+                """;
+        mvc.perform(
+                        multipart(workspace + "/imports/preview")
+                                .file(v4File(csv))
+                                .param("kind", "invoice")
+                                .param("namespace", "books")
+                                .param("mapping", mapping))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted").value(1));
+        UUID request = UUID.randomUUID();
+        var batch = importV4(workspace, request, "invoice", csv, mapping);
+        assertThat(batch.path("result").path("accepted").asInt()).isEqualTo(1);
+        assertThat(importV4(workspace, request, "invoice", csv, mapping)).isEqualTo(batch);
+        assertThat(
+                        importV4(workspace, UUID.randomUUID(), "invoice", csv, mapping)
+                                .at("/result/duplicates")
+                                .asInt())
+                .isEqualTo(1);
+        var conflict =
+                importV4(
+                        workspace,
+                        UUID.randomUUID(),
+                        "invoice",
+                        csv.replace("123.45", "999.99"),
+                        mapping);
+        assertThat(conflict.at("/result/valid").asBoolean()).isFalse();
+        assertThat(conflict.at("/result/issues/0/code").asText()).isEqualTo("SOURCE_CONFLICT");
+        var uncertain =
+                importV4(
+                        workspace, UUID.randomUUID(), "invoice", csv.replace("I-1,", ","), mapping);
+        assertThat(uncertain.at("/result/issues/0/code").asText()).isEqualTo("INVALID_RECORD");
+        mvc.perform(get(workspace + "/imports/" + request + "/source"))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(csv.getBytes(StandardCharsets.UTF_8)));
+        mvc.perform(get(workspace + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].invoiceTotal").value("12345"))
+                .andExpect(jsonPath("$[0].valid").value(true));
+    }
+
+    @Test
+    void postsManyToManyAndReversesAllEdgesWithExactConservation() throws Exception {
+        String workspace = persistentWorkspace();
+        v4Fixtures(workspace);
+        UUID i1 = recordId(workspace, "invoice", "I-1");
+        UUID i2 = recordId(workspace, "invoice", "I-2");
+        UUID p1 = recordId(workspace, "payment", "P-1");
+        UUID p2 = recordId(workspace, "payment", "P-2");
+        var lines =
+                List.of(
+                        new AllocationLine(p1, i1, "4500"),
+                        new AllocationLine(p1, i2, "2000"),
+                        new AllocationLine(p2, i2, "1000"));
+        long revision = previewV4(workspace, lines);
+        var command =
+                new AllocationCommand(
+                        UUID.randomUUID(), revision, "Reviewer", "Remittance confirmed", lines);
+        mvc.perform(
+                        post(workspace + "/allocations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(command)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines.length()").value(3));
+        mvc.perform(
+                        post(workspace + "/allocations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(command)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(command.requestId().toString()));
+        mvc.perform(get(workspace + "/records/" + i1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance.status").value("SETTLED"));
+        mvc.perform(get(workspace + "/records/" + p1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance.status").value("PARTIAL"));
+        mvc.perform(get(workspace + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].outstanding").value("9000"))
+                .andExpect(jsonPath("$[0].unapplied").value("5500"))
+                .andExpect(jsonPath("$[0].allocated").value("7500"));
+        var reverse = new ReversalCommand(UUID.randomUUID(), "Reviewer", "Wrong remittance");
+        var path = workspace + "/allocations/" + command.requestId() + "/reverse";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(
+                            post(path)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(mapper.writeValueAsString(reverse)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.reversesId").value(command.requestId().toString()));
+        }
+        mvc.perform(get(workspace + "/records/" + i2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.history.total").value(2));
+        mvc.perform(get(workspace + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].allocated").value("0"))
+                .andExpect(jsonPath("$[0].valid").value(true));
+    }
+
+    @Test
+    void conflictingAndConcurrentAllocationsLeaveNoPartialWrite() throws Exception {
+        String workspace = persistentWorkspace();
+        v4Fixtures(workspace);
+        UUID invoice = recordId(workspace, "invoice", "I-1");
+        UUID payment = recordId(workspace, "payment", "P-1");
+        UUID wrongCustomer = recordId(workspace, "invoice", "I-X");
+        UUID wrongCurrency = recordId(workspace, "invoice", "I-Y");
+        for (var example :
+                Map.of(wrongCustomer, "CUSTOMER_MISMATCH", wrongCurrency, "CURRENCY_MISMATCH")
+                        .entrySet()) {
+            mvc.perform(
+                            post(workspace + "/allocations/preview")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(
+                                            mapper.writeValueAsString(
+                                                    List.of(
+                                                            new AllocationLine(
+                                                                    payment, invoice, "1"),
+                                                            new AllocationLine(
+                                                                    payment,
+                                                                    example.getKey(),
+                                                                    "1")))))
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.code").value(example.getValue()));
+        }
+        List<AllocationLine> lines = List.of(new AllocationLine(payment, invoice, "4500"));
+        long revision = previewV4(workspace, lines);
+        String first =
+                mapper.writeValueAsString(
+                        new AllocationCommand(
+                                UUID.randomUUID(), revision, "One", "Reviewed", lines));
+        String second =
+                mapper.writeValueAsString(
+                        new AllocationCommand(
+                                UUID.randomUUID(), revision, "Two", "Reviewed", lines));
+        var results = race(() -> allocateV4(workspace, first), () -> allocateV4(workspace, second));
+        assertThat(results).containsExactlyInAnyOrder(200, 409);
+        mvc.perform(get(workspace + "/allocations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get(workspace + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].allocated").value("4500"))
+                .andExpect(jsonPath("$[0].valid").value(true));
+    }
+
+    private String persistentWorkspace() throws Exception {
+        String path = "/api/v4/workspaces";
+        UUID id = UUID.randomUUID();
+        mvc.perform(
+                        post(path)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                new CreateWorkspace(id, "Test workspace"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()));
+        return path + "/" + id;
+    }
+
+    private void v4Fixtures(String workspace) throws Exception {
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "invoice",
+                """
+                invoice_id,customer_id,invoice_date,amount,currency
+                I-1,C,2026-01-01,45.00,CAD
+                I-2,C,2026-01-02,60.00,CAD
+                I-X,X,2026-01-02,60.00,CAD
+                I-Y,C,2026-01-02,60.00,USD
+                """,
+                "{}");
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "payment",
+                """
+                payment_id,customer_id,payment_date,amount,currency
+                P-1,C,2026-01-03,80.00,CAD
+                P-2,C,2026-01-03,50.00,CAD
+                """,
+                "{}");
+    }
+
+    private tools.jackson.databind.JsonNode importV4(
+            String workspace, UUID request, String kind, String csv, String mapping)
+            throws Exception {
+        return mapper.readTree(
+                mvc.perform(
+                                multipart(workspace + "/imports")
+                                        .file(v4File(csv))
+                                        .header("Idempotency-Key", request)
+                                        .param("kind", kind)
+                                        .param("namespace", "books")
+                                        .param("mapping", mapping))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString());
+    }
+
+    private static MockMultipartFile v4File(String csv) {
+        return new MockMultipartFile(
+                "file", "source.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private UUID recordId(String workspace, String kind, String source) throws Exception {
+        var result =
+                mvc.perform(get(workspace + "/records").param("kind", kind).param("search", source))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.total").value(1))
+                        .andReturn();
+        return UUID.fromString(
+                mapper.readTree(result.getResponse().getContentAsString())
+                        .at("/items/0/id")
+                        .asText());
+    }
+
+    private long previewV4(String workspace, List<AllocationLine> lines) throws Exception {
+        var result =
+                mvc.perform(
+                                post(workspace + "/allocations/preview")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(mapper.writeValueAsString(lines)))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        return mapper.readTree(result.getResponse().getContentAsString()).path("revision").asLong();
+    }
+
+    private int allocateV4(String workspace, String body) {
+        try {
+            return mvc.perform(
+                            post(workspace + "/allocations")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(body))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+        } catch (Exception error) {
+            throw new AssertionError(error);
+        }
     }
 
     @AfterAll

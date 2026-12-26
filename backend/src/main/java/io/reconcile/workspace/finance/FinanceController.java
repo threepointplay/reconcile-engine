@@ -1,0 +1,227 @@
+package io.reconcile.workspace.finance;
+
+import io.reconcile.workspace.api.ApiException;
+import io.reconcile.workspace.api.ApiModels.PageResult;
+import io.reconcile.workspace.finance.FinanceModels.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+@RestController
+@RequestMapping("/api/v4/workspaces")
+class FinanceController {
+    private final FinanceStore store;
+    private final WorkspaceImports imports;
+    private final AllocationService allocations;
+    private final ObjectMapper mapper;
+
+    FinanceController(
+            FinanceStore store,
+            WorkspaceImports imports,
+            AllocationService allocations,
+            ObjectMapper mapper) {
+        this.store = store;
+        this.imports = imports;
+        this.allocations = allocations;
+        this.mapper = mapper;
+    }
+
+    @GetMapping
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<Workspace> list(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
+        return store.page(
+                "SELECT * FROM reconciliation_workspace",
+                "SELECT count(*) FROM reconciliation_workspace",
+                "created_at DESC, id",
+                page,
+                size,
+                FinanceStore::workspace);
+    }
+
+    @PostMapping
+    @Transactional
+    Workspace create(@RequestBody CreateWorkspace command) {
+        UUID id = AllocationService.requestId(command.requestId());
+        String name = AllocationService.required(command.name(), 120, "Workspace name");
+        store.jdbc.update(
+                "INSERT INTO reconciliation_workspace (id, name) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
+                id,
+                name);
+        Workspace workspace = store.workspace(id, false);
+        AllocationService.sameRequest(workspace.name(), name);
+        return workspace;
+    }
+
+    @GetMapping("/{workspace}")
+    Workspace open(@PathVariable UUID workspace) {
+        return store.workspace(workspace, false);
+    }
+
+    @GetMapping("/{workspace}/controls")
+    List<Control> controls(@PathVariable UUID workspace) {
+        store.workspace(workspace, false);
+        return store.controls(workspace);
+    }
+
+    @GetMapping("/{workspace}/records")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<Balance> records(
+            @PathVariable UUID workspace,
+            @RequestParam Kind kind,
+            @RequestParam(defaultValue = "") @Size(max = 256) String search,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
+        store.workspace(workspace, false);
+        if (!Set.of("", "OUTSTANDING", "UNAPPLIED", "PARTIAL", "SETTLED", "ALLOCATED")
+                .contains(status)) {
+            throw ApiException.invalid("INVALID_STATUS", "Choose a supported financial status.");
+        }
+        String query = SourceCsv.key(search);
+        return store.records(workspace, kind, query == null ? "" : query, status, page, size);
+    }
+
+    @GetMapping("/{workspace}/records/{record}")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    RecordDetail record(
+            @PathVariable UUID workspace,
+            @PathVariable UUID record,
+            @RequestParam(defaultValue = "0") @Min(0) int page) {
+        Balance balance =
+                store.balances(workspace, new UUID[] {record}).stream()
+                        .findFirst()
+                        .orElseThrow(() -> ApiException.missing("Source record"));
+        return new RecordDetail(balance, store.settlements(workspace, record, page, 25));
+    }
+
+    @PostMapping(
+            path = "/{workspace}/imports/preview",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    ImportPreview previewImport(
+            @PathVariable UUID workspace,
+            @RequestParam Kind kind,
+            @RequestParam String namespace,
+            @RequestParam MultipartFile file,
+            @RequestParam(defaultValue = "{}") String mapping)
+            throws IOException {
+        return imports.preview(workspace, kind, namespace, file.getBytes(), mapping(mapping));
+    }
+
+    @PostMapping(path = "/{workspace}/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    ImportBatch importFile(
+            @PathVariable UUID workspace,
+            @RequestHeader("Idempotency-Key") UUID request,
+            @RequestParam Kind kind,
+            @RequestParam String namespace,
+            @RequestParam MultipartFile file,
+            @RequestParam(defaultValue = "{}") String mapping)
+            throws IOException {
+        return imports.importFile(
+                workspace,
+                request,
+                kind,
+                namespace,
+                file.getOriginalFilename(),
+                file.getBytes(),
+                mapping(mapping));
+    }
+
+    @GetMapping("/{workspace}/imports")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<ImportBatch> imports(
+            @PathVariable UUID workspace,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
+        store.workspace(workspace, false);
+        return store.imports(workspace, page, size);
+    }
+
+    @GetMapping("/{workspace}/imports/{batch}/source")
+    ResponseEntity<byte[]> source(@PathVariable UUID workspace, @PathVariable UUID batch) {
+        return store
+                .jdbc
+                .query(
+                        "SELECT filename, content FROM workspace_import WHERE workspace_id = ? AND id = ?",
+                        (row, position) ->
+                                download(
+                                        row.getString("filename"),
+                                        MediaType.APPLICATION_OCTET_STREAM,
+                                        row.getBytes("content")),
+                        workspace,
+                        batch)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> ApiException.missing("Import batch"));
+    }
+
+    @PostMapping("/{workspace}/allocations/preview")
+    AllocationPreview preview(
+            @PathVariable UUID workspace, @RequestBody List<AllocationLine> lines) {
+        return allocations.preview(workspace, lines);
+    }
+
+    @PostMapping("/{workspace}/allocations")
+    Settlement allocate(@PathVariable UUID workspace, @RequestBody AllocationCommand command) {
+        return allocations.manual(workspace, command);
+    }
+
+    @PostMapping("/{workspace}/allocations/{settlement}/reverse")
+    Settlement reverse(
+            @PathVariable UUID workspace,
+            @PathVariable UUID settlement,
+            @RequestBody ReversalCommand command) {
+        return allocations.reverse(workspace, settlement, command);
+    }
+
+    @GetMapping("/{workspace}/allocations")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<Settlement> settlements(
+            @PathVariable UUID workspace,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
+        store.workspace(workspace, false);
+        return store.settlements(workspace, null, page, size);
+    }
+
+    private Map<String, String> mapping(String value) {
+        try {
+            Map<String, String> parsed = mapper.readValue(value, new TypeReference<>() {});
+            if (parsed != null) return parsed;
+        } catch (JacksonException error) {
+            throw ApiException.invalid("INVALID_MAPPING", "Send the CSV mapping as a JSON object.");
+        }
+        throw ApiException.invalid("INVALID_MAPPING", "Send the CSV mapping as a JSON object.");
+    }
+
+    static ResponseEntity<byte[]> download(String name, MediaType type, byte[] content) {
+        return ResponseEntity.ok()
+                .contentType(type)
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(name, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(content);
+    }
+}
