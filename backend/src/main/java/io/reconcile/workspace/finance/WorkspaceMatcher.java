@@ -42,6 +42,8 @@ final class WorkspaceMatcher {
 
     private record ReferenceKey(String namespace, String identifier) {}
 
+    private record References(List<Balance> targets, boolean resolved) {}
+
     private record PartitionKey(String namespace, String currency, String customer) {}
 
     private record Partition(List<Balance> payments, List<Balance> invoices) {
@@ -63,7 +65,7 @@ final class WorkspaceMatcher {
     static Result match(
             List<Balance> records,
             Map<UUID, String> allocatedCustomers,
-            Set<UUID> reversedPayments,
+            Set<UUID> reviewOnlyPayments,
             int window,
             boolean autoReferences) {
         long started = System.nanoTime();
@@ -87,14 +89,15 @@ final class WorkspaceMatcher {
                     || payment.available() == 0
                     || payment.reference() == null) continue;
             protectedRecords.add(payment.id());
-            List<Balance> targets = referenceTargets(payment, invoicesByReference);
+            References references = referenceTargets(payment, invoicesByReference);
+            List<Balance> targets = references.targets();
             targets.forEach(invoice -> protectedRecords.add(invoice.id()));
             String customer = allocatedCustomers.getOrDefault(payment.id(), payment.customer());
-            if (targets.isEmpty()) {
+            if (!references.resolved()) {
                 exceptions.add(
                         exception(
                                 "REFERENCE_UNRESOLVED",
-                                "One or more named invoices could not be uniquely resolved in this source namespace.",
+                                "One or more named invoices are settled, missing or ambiguous in this source namespace.",
                                 payment,
                                 targets));
                 continue;
@@ -182,15 +185,15 @@ final class WorkspaceMatcher {
                                                             > 0);
                     if (autoReferences
                             && !competing
-                            && !reversedPayments.contains(payment.id())
+                            && !reviewOnlyPayments.contains(payment.id())
                             && automatic.size() < MAX_AUTOMATIC_GROUPS) {
                         automatic.add(proposal);
                     } else {
                         String message =
                                 competing
                                         ? "Competing referenced payments exceed the available invoice balance."
-                                        : reversedPayments.contains(payment.id())
-                                                ? "This payment has a reversed allocation. Verify the remittance before reposting."
+                                        : reviewOnlyPayments.contains(payment.id())
+                                                ? "A prior rejection or reversal affects this payment. Verify the remittance before reposting."
                                                 : "Review the explicit reference and confirm the proposed allocation.";
                         exceptions.add(
                                 new ExceptionCase(
@@ -367,20 +370,20 @@ final class WorkspaceMatcher {
                 .reduce(BigInteger.ZERO, BigInteger::add);
     }
 
-    private static List<Balance> referenceTargets(
+    private static References referenceTargets(
             Balance payment, Map<ReferenceKey, Balance> invoices) {
         Balance exact =
                 invoices.get(new ReferenceKey(payment.sourceNamespace(), payment.reference()));
-        if (exact != null) return List.of(exact);
+        if (exact != null) return new References(List.of(exact), true);
         String[] names = payment.reference().split(";", -1);
-        if (names.length > 8) return List.of();
+        if (names.length > 8) return new References(List.of(), false);
         Set<Balance> targets = new LinkedHashSet<>();
         for (String name : names) {
             Balance invoice =
                     invoices.get(new ReferenceKey(payment.sourceNamespace(), SourceCsv.key(name)));
-            if (invoice == null || !targets.add(invoice)) return List.of();
+            if (invoice != null) targets.add(invoice);
         }
-        return List.copyOf(targets);
+        return new References(List.copyOf(targets), targets.size() == names.length);
     }
 
     private static boolean withinWindow(Balance payment, Balance invoice, int window) {

@@ -537,6 +537,130 @@ class WorkspaceIntegrationTest {
                 .andExpect(jsonPath("$[0].allocated").value("13000"));
     }
 
+    @Test
+    void rejectedReferenceCannotPostAutomaticallyInALaterRun() throws Exception {
+        String workspace = persistentWorkspace();
+        importV4(workspace, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "payment",
+                """
+                payment_id,invoice_reference,payment_date,amount,currency,customer_id
+                PAY-1,INV-1,2026-01-02,15.00,CAD,C-1
+                """,
+                "{}");
+        UUID run = UUID.randomUUID();
+        mvc.perform(
+                        post(workspace + "/runs")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                Map.of(
+                                                        "requestId",
+                                                        run,
+                                                        "windowDays",
+                                                        30,
+                                                        "autoReferences",
+                                                        false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.snapshot.automaticGroups").value(0));
+        var response =
+                mvc.perform(get(workspace + "/runs/" + run + "/exceptions"))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        var item = mapper.readTree(response.getResponse().getContentAsString()).at("/items/0");
+        mvc.perform(
+                        post(workspace + "/exceptions/" + item.path("id").asText() + "/reviews")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                Map.of(
+                                                        "requestId",
+                                                        UUID.randomUUID(),
+                                                        "action",
+                                                        "REJECT",
+                                                        "proposalId",
+                                                        item.at("/proposals/0/id").asText(),
+                                                        "actor",
+                                                        "Reviewer",
+                                                        "reason",
+                                                        "Mistyped remittance"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultingState").value("REJECTED"));
+        mvc.perform(
+                        post(workspace + "/runs")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                Map.of(
+                                                        "requestId",
+                                                        UUID.randomUUID(),
+                                                        "windowDays",
+                                                        30,
+                                                        "autoReferences",
+                                                        true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.snapshot.automaticGroups").value(0))
+                .andExpect(jsonPath("$.snapshot.exceptions").value(1));
+    }
+
+    @Test
+    void databaseRejectsHistoryMutationAndRollsBackAnOverallocatedGroup() throws Exception {
+        String path = persistentWorkspace();
+        v4Fixtures(path);
+        UUID workspace = UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+        UUID invoice = recordId(path, "invoice", "I-1");
+        UUID payment = recordId(path, "payment", "P-1");
+        UUID other = recordId(path, "invoice", "I-2");
+        UUID group = UUID.randomUUID();
+        var transaction =
+                new org.springframework.transaction.support.TransactionTemplate(
+                        new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                                dataSource));
+        assertThatThrownBy(
+                        () ->
+                                transaction.executeWithoutResult(
+                                        status -> {
+                                            jdbc.update(
+                                                    """
+                    INSERT INTO workspace_settlement (workspace_id, id, request_sha256, type, actor, reason)
+                    VALUES (?, ?, ?, 'MANUAL', 'Tester', 'Atomicity test')
+                    """,
+                                                    workspace,
+                                                    group,
+                                                    "a".repeat(64));
+                                            String insert =
+                                                    """
+                    INSERT INTO workspace_allocation (workspace_id, settlement_id, settlement_type, payment_id, invoice_id, currency, amount_minor)
+                    VALUES (?, ?, 'MANUAL', ?, ?, 'CAD', ?)
+                    """;
+                                            jdbc.update(
+                                                    insert, workspace, group, payment, invoice,
+                                                    4500);
+                                            jdbc.update(
+                                                    insert, workspace, group, payment, other, 3501);
+                                        }))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT count(*) FROM workspace_settlement WHERE workspace_id = ?",
+                                Long.class,
+                                workspace))
+                .isZero();
+        assertThatThrownBy(
+                        () ->
+                                jdbc.update(
+                                        "UPDATE workspace_record SET total_minor = 1800 WHERE workspace_id = ? AND id = ?",
+                                        workspace,
+                                        invoice))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        mvc.perform(get(path + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].allocated").value("0"))
+                .andExpect(jsonPath("$[0].valid").value(true));
+    }
+
     @AfterAll
     static void stopContainer() {
         if (container != null) {

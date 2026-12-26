@@ -6,16 +6,17 @@ import io.reconcile.workspace.api.ApiException;
 import io.reconcile.workspace.api.ApiModels.PageResult;
 import io.reconcile.workspace.finance.FinanceModels.AllocationLine;
 import io.reconcile.workspace.finance.FinanceModels.Balance;
+import io.reconcile.workspace.finance.FinanceModels.Kind;
 import io.reconcile.workspace.finance.MatchingModels.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -58,11 +59,12 @@ class WorkspaceMatching {
                         "SELECT *, "
                                 + FinanceStore.STATUS
                                 + " AS status FROM workspace_balance "
-                                + "WHERE workspace_id = ? AND (kind = 'invoice' OR remaining_minor > 0) ORDER BY id LIMIT ?",
+                                + "WHERE workspace_id = ? AND remaining_minor > 0 ORDER BY id LIMIT ?",
                         FinanceStore::balance,
                         workspace,
                         RECORD_LIMIT + 1);
         boolean limited = records.size() > RECORD_LIMIT;
+        if (!limited) records.addAll(closedReferences(workspace, records));
         WorkspaceMatcher.Result result =
                 limited
                         ? new WorkspaceMatcher.Result(
@@ -70,13 +72,13 @@ class WorkspaceMatching {
                                 List.of(
                                         new WorkspaceMatcher.ExceptionCase(
                                                 "SEARCH_LIMIT",
-                                                "This workspace exceeds the reconciliation record limit. Use manual allocation for open balances.",
+                                                "This workspace exceeds the open-record search limit. Use manual allocations to reduce the outstanding queue.",
                                                 List.of(),
                                                 List.of())))
                         : WorkspaceMatcher.match(
                                 records,
                                 allocatedCustomers(workspace),
-                                reversedPayments(workspace),
+                                reviewOnlyPayments(workspace),
                                 window,
                                 command.autoReferences());
         List<UUID> posted = allocations.postAutomatic(workspace, result.automatic());
@@ -118,6 +120,37 @@ class WorkspaceMatching {
         return getRun(workspace, id);
     }
 
+    private List<Balance> closedReferences(UUID workspace, List<Balance> open) {
+        UUID[] payments =
+                open.stream()
+                        .filter(
+                                record ->
+                                        record.kind() == Kind.payment && record.reference() != null)
+                        .map(Balance::id)
+                        .toArray(UUID[]::new);
+        if (payments.length == 0) return List.of();
+        // Whole identifiers take precedence over semicolon-separated references, even when closed.
+        return store.jdbc.query(
+                "SELECT b.*, "
+                        + FinanceStore.STATUS
+                        + " AS status "
+                        + """
+                FROM workspace_balance b JOIN (
+                    SELECT DISTINCT i.id FROM workspace_record p JOIN workspace_record i
+                      ON i.workspace_id = p.workspace_id AND i.source_namespace = p.source_namespace
+                     AND i.kind = 'invoice' AND i.identifier = p.invoice_reference
+                    WHERE p.workspace_id = ? AND p.id = ANY (?)
+                ) target ON target.id = b.id WHERE b.workspace_id = ? AND b.remaining_minor = 0
+                """,
+                statement -> {
+                    statement.setObject(1, workspace);
+                    statement.setArray(
+                            2, statement.getConnection().createArrayOf("uuid", payments));
+                    statement.setObject(3, workspace);
+                },
+                FinanceStore::balance);
+    }
+
     private Map<UUID, String> allocatedCustomers(UUID workspace) {
         Map<UUID, String> customers = new HashMap<>();
         store.jdbc.query(
@@ -133,16 +166,25 @@ class WorkspaceMatching {
         return customers;
     }
 
-    private Set<UUID> reversedPayments(UUID workspace) {
-        return new HashSet<>(
-                store.jdbc.query(
+    private Set<UUID> reviewOnlyPayments(UUID workspace) {
+        return store
+                .jdbc
+                .query(
                         """
                 SELECT DISTINCT a.payment_id FROM workspace_settlement s
                 JOIN workspace_allocation a ON a.workspace_id = s.workspace_id AND a.settlement_id = s.reverses_id
                 WHERE s.workspace_id = ?
+                UNION
+                SELECT (line->>'paymentId')::uuid AS payment_id FROM workspace_review r
+                JOIN workspace_proposal p ON p.workspace_id = r.workspace_id AND p.exception_id = r.exception_id AND p.id = r.proposal_id
+                CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS line
+                WHERE r.workspace_id = ? AND r.action = 'REJECT'
                 """,
                         (row, position) -> uuid(row, "payment_id"),
-                        workspace));
+                        workspace,
+                        workspace)
+                .stream()
+                .collect(Collectors.toSet());
     }
 
     private void saveExceptions(

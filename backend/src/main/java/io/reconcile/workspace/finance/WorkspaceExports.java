@@ -2,6 +2,8 @@ package io.reconcile.workspace.finance;
 
 import io.reconcile.workspace.api.ApiModels.PageResult;
 import io.reconcile.workspace.finance.FinanceModels.Kind;
+import io.reconcile.workspace.finance.MatchingModels.ExceptionCase;
+import io.reconcile.workspace.finance.MatchingModels.Proposal;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -38,6 +40,14 @@ class WorkspaceExports {
         entries(out, "allocation", page -> store.settlements(workspace, null, page, PAGE_SIZE));
         entries(out, "run", page -> matching.runs(workspace, page, PAGE_SIZE));
         entries(out, "review", page -> matching.decisions(workspace, page, PAGE_SIZE));
+        var recent = matching.runs(workspace, 0, 1).items();
+        if (!recent.isEmpty()) {
+            UUID run = recent.getFirst().id();
+            entries(
+                    out,
+                    "exception",
+                    page -> matching.exceptions(workspace, run, "", "", page, PAGE_SIZE));
+        }
         out.flush();
     }
 
@@ -48,7 +58,34 @@ class WorkspaceExports {
         entries(
                 out,
                 "exception",
-                page -> matching.exceptions(workspace, run, "", "", page, PAGE_SIZE));
+                page -> {
+                    var original = matching.exceptions(workspace, run, "", "", page, PAGE_SIZE);
+                    var items =
+                            original.items().stream()
+                                    .map(
+                                            item ->
+                                                    new ExceptionCase(
+                                                            item.id(),
+                                                            item.runId(),
+                                                            item.category(),
+                                                            item.message(),
+                                                            "OPEN",
+                                                            item.related(),
+                                                            item.proposals().stream()
+                                                                    .map(
+                                                                            proposal ->
+                                                                                    new Proposal(
+                                                                                            proposal
+                                                                                                    .id(),
+                                                                                            proposal
+                                                                                                    .evidence(),
+                                                                                            proposal
+                                                                                                    .lines(),
+                                                                                            null))
+                                                                    .toList()))
+                                    .toList();
+                    return new PageResult<>(items, page, PAGE_SIZE, original.total());
+                });
         for (UUID id :
                 store.jdbc.query(
                         """
