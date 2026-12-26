@@ -25,8 +25,11 @@ class FinanceStore {
             """
             SELECT s.*, r.id AS reversed_by, COALESCE((
                 SELECT jsonb_agg(jsonb_build_object('paymentId', a.payment_id, 'invoiceId', a.invoice_id,
-                                      'amountMinor', a.amount_minor::text) ORDER BY a.payment_id, a.invoice_id)
+                                      'amountMinor', a.amount_minor::text, 'currency', a.currency,
+                                      'paymentSourceId', p.source_id, 'invoiceSourceId', i.source_id) ORDER BY a.payment_id, a.invoice_id)
                 FROM workspace_allocation a
+                JOIN workspace_record p ON p.workspace_id = a.workspace_id AND p.id = a.payment_id
+                JOIN workspace_record i ON i.workspace_id = a.workspace_id AND i.id = a.invoice_id
                 WHERE a.workspace_id = s.workspace_id AND a.settlement_id = COALESCE(s.reverses_id, s.id)
             ), '[]'::jsonb) AS lines
             FROM workspace_settlement s LEFT JOIN workspace_settlement r
@@ -213,8 +216,8 @@ class FinanceStore {
     }
 
     private Settlement settlement(ResultSet row, int position) throws SQLException {
-        List<AllocationLine> lines =
-                mapper.readerForListOf(AllocationLine.class).readValue(row.getString("lines"));
+        List<PostedLine> lines =
+                mapper.readerForListOf(PostedLine.class).readValue(row.getString("lines"));
         return new Settlement(
                 uuid(row, "id"),
                 row.getString("type"),

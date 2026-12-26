@@ -2,7 +2,7 @@ import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { LabelPipe, MinorPipe } from '../shared/presentation';
-import { AllocationLine, Balance, BalancePreview } from './finance-api';
+import { AllocationLine, Balance, BalancePreview, PostedLine } from './finance-api';
 
 @Component({
   selector: 'app-finance-changes',
@@ -63,7 +63,7 @@ export class FinanceChanges {
                   [routerLink]="['/workspaces', workspace(), 'payments']"
                   [queryParams]="{ record: line.paymentId }"
                 >
-                  {{ label(line.paymentId) }}</a
+                  {{ label(line.paymentId, line.paymentSourceId) }}</a
                 >
               </td>
               <td>
@@ -71,10 +71,10 @@ export class FinanceChanges {
                   [routerLink]="['/workspaces', workspace(), 'invoices']"
                   [queryParams]="{ record: line.invoiceId }"
                 >
-                  {{ label(line.invoiceId) }}</a
+                  {{ label(line.invoiceId, line.invoiceSourceId) }}</a
                 >
               </td>
-              <td>{{ line.amountMinor | minor: currency(line.paymentId) }}</td>
+              <td>{{ line.amountMinor | minor: line.currency ?? currency(line.paymentId) }}</td>
             </tr>
           }
         </tbody>
@@ -83,12 +83,12 @@ export class FinanceChanges {
   `,
 })
 export class FinanceLines {
-  readonly lines = input.required<AllocationLine[]>();
+  readonly lines = input.required<(AllocationLine & Partial<PostedLine>)[]>();
   readonly workspace = input.required<string>();
   readonly records = input<Balance[]>([]);
 
-  label(id: string) {
-    return this.records().find((record) => record.id === id)?.sourceId ?? id;
+  label(id: string, sourceId?: string) {
+    return sourceId ?? this.records().find((record) => record.id === id)?.sourceId ?? id;
   }
   currency(id: string) {
     return this.records().find((record) => record.id === id)?.currency;

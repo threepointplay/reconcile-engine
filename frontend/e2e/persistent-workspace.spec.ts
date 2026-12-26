@@ -15,7 +15,10 @@ async function chooseCsv(page: Page, name: string, data: string) {
   await page.getByRole('button', { name: 'Validate preview' }).click();
 }
 
-test('imports mapped CSVs, reviews competing proposals, reverses, and exports', async ({ page }) => {
+test('imports mapped CSVs, reviews competing proposals, reverses, and exports', async ({
+  page,
+  request,
+}) => {
   await page.goto('/');
   await page.getByLabel('Workspace name').fill(`Browser reconciliation ${crypto.randomUUID()}`);
   await page.getByRole('button', { name: 'Create workspace' }).click();
@@ -38,6 +41,12 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
   await sections(page).getByRole('link', { name: 'Overview', exact: true }).click();
   await page.getByRole('button', { name: 'Run reconciliation' }).click();
   await page.getByRole('button', { name: 'Ambiguous group', exact: true }).click();
+  const runUrl = new URL(page.url());
+  const reportUrl = `/api/v4/workspaces/${runUrl.pathname.split('/')[2]}/runs/${runUrl.searchParams.get('run')}/report`;
+  const original = await request.get(reportUrl);
+  expect(original.ok()).toBeTruthy();
+  const originalReport = await original.body();
+  expect(originalReport.toString()).toContain('AMBIGUOUS_GROUP');
   await page.getByLabel('Operator ID').fill('browser reviewer');
   await page.getByLabel('Review reason').fill('The remittance specifies the other invoice.');
   await page.getByRole('button', { name: 'Reject proposal 1' }).click();
@@ -53,11 +62,16 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
     page.getByText('Verified the remittance against the invoice.', { exact: true }).last(),
   ).toBeVisible();
   await page.getByText(/Confirm · .* · browser reviewer · 1 line/).click();
+  await expect(page.getByRole('link', { name: 'P-1', exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /P-1/ })).toContainText('CAD 25.00');
   await page.getByRole('button', { name: 'Reverse allocation' }).click();
   await page.getByLabel('Operator ID').fill('browser reviewer');
   await page.getByLabel('Reversal reason').fill('Correcting the selected invoice.');
   await page.getByRole('button', { name: 'Confirm reversal' }).click();
   await expect(page.getByText(/Reversal committed/)).toBeVisible();
+  const after = await request.get(reportUrl);
+  expect(after.ok()).toBeTruthy();
+  expect(await after.body()).toEqual(originalReport);
   await sections(page).getByRole('link', { name: 'Overview', exact: true }).click();
   await expect(page.getByRole('row', { name: /CAD/ })).toHaveText(
     /CAD\s*50\.00\s*25\.00\s*0\.00\s*50\.00\s*25\.00\s*Balanced/,

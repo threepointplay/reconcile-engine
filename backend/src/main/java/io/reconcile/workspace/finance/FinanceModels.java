@@ -88,6 +88,14 @@ public final class FinanceModels {
 
     public record AllocationPreview(long revision, List<BalanceChange> balances) {}
 
+    public record PostedLine(
+            UUID paymentId,
+            UUID invoiceId,
+            String amountMinor,
+            String currency,
+            String paymentSourceId,
+            String invoiceSourceId) {}
+
     public record Settlement(
             UUID id,
             String type,
@@ -96,7 +104,7 @@ public final class FinanceModels {
             UUID reversesId,
             UUID reversedBy,
             Instant createdAt,
-            List<AllocationLine> lines) {}
+            List<PostedLine> lines) {}
 
     public record RecordDetail(
             Balance balance, io.reconcile.workspace.api.ApiModels.PageResult<Settlement> history) {}

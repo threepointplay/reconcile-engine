@@ -122,7 +122,5 @@ class WorkspaceExports {
     private record Entry(String type, Object data) {}
 
     private record Posted(
-            UUID id,
-            java.time.Instant createdAt,
-            java.util.List<FinanceModels.AllocationLine> lines) {}
+            UUID id, java.time.Instant createdAt, java.util.List<FinanceModels.PostedLine> lines) {}
 }

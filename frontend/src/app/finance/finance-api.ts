@@ -44,6 +44,12 @@ export interface AllocationLine {
   amountMinor: string;
 }
 
+export interface PostedLine extends AllocationLine {
+  paymentSourceId: string;
+  invoiceSourceId: string;
+  currency: string;
+}
+
 export interface BalancePreview {
   revision: number;
   balances: {
@@ -64,7 +70,7 @@ export interface Settlement {
   reversesId: string | null;
   reversedBy: string | null;
   createdAt: string;
-  lines: AllocationLine[];
+  lines: PostedLine[];
 }
 
 export interface ImportPreview {

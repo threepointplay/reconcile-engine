@@ -250,7 +250,10 @@ class WorkspaceIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(mapper.writeValueAsString(command)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lines.length()").value(3));
+                .andExpect(jsonPath("$.lines.length()").value(3))
+                .andExpect(jsonPath("$.lines[0].currency").value("CAD"))
+                .andExpect(jsonPath("$.lines[0].paymentSourceId").isString())
+                .andExpect(jsonPath("$.lines[0].invoiceSourceId").isString());
         mvc.perform(
                         post(workspace + "/allocations")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -659,6 +662,36 @@ class WorkspaceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].allocated").value("0"))
                 .andExpect(jsonPath("$[0].valid").value(true));
+    }
+
+    @Test
+    void seedsADemoFromTheCurrentSchemaAndReopensWithoutReplayingHistory() throws Exception {
+        String demo = "/api/v4/workspaces/demo";
+        var first =
+                mvc.perform(post(demo))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.name").value("Sample workspace"))
+                        .andReturn();
+        var workspace = mapper.readTree(first.getResponse().getContentAsString());
+        var path = "/api/v4/workspaces/" + workspace.path("id").asText();
+        mvc.perform(post(demo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(workspace.path("revision").asInt()));
+        mvc.perform(get(path + "/imports"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(4));
+        mvc.perform(get(path + "/runs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        mvc.perform(get(path + "/allocations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(10));
+        mvc.perform(get(path + "/controls"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].allocated").value("55000"))
+                .andExpect(jsonPath("$[0].valid").value(true))
+                .andExpect(jsonPath("$[1].allocated").value("5500"))
+                .andExpect(jsonPath("$[1].valid").value(true));
     }
 
     @AfterAll
