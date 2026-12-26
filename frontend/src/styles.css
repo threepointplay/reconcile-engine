@@ -110,6 +110,38 @@ small.hint {
   color: var(--danger);
 }
 
+.finance-tabs,
+.finance-actions,
+.finance-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: end;
+}
+.finance-filters > .field {
+  flex: 1 1 12rem;
+}
+.finance-fieldset,
+.finance-candidate {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem;
+}
+.finance-candidate > * + * {
+  display: block;
+  margin-top: 0.65rem;
+}
+.finance-candidate > .finance-actions {
+  display: flex;
+}
+.finance-lines {
+  align-items: end;
+}
+.finance-candidate summary {
+  cursor: pointer;
+}
+
 app-workspace {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);

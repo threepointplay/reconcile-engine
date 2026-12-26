@@ -4,7 +4,57 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Overview | Reconcile Engine',
+    title: 'Workspaces | Reconcile Engine',
+    loadComponent: () =>
+      import('./finance/workspace-directory').then((module) => module.WorkspaceDirectory),
+  },
+  {
+    path: 'workspaces/:workspaceId',
+    title: 'Reconciliation workspace | Reconcile Engine',
+    loadComponent: () =>
+      import('./finance/persistent-workspace').then((module) => module.PersistentWorkspace),
+    children: [
+      {
+        path: '',
+        pathMatch: 'full',
+        loadComponent: () =>
+          import('./finance/persistent-workspace').then((module) => module.FinanceOverview),
+      },
+      {
+        path: 'imports',
+        loadComponent: () => import('./finance/finance-import').then((module) => module.FinanceImport),
+      },
+      {
+        path: 'invoices',
+        data: { kind: 'invoice' },
+        loadComponent: () =>
+          import('./finance/finance-balances').then((module) => module.FinanceBalances),
+      },
+      {
+        path: 'payments',
+        data: { kind: 'payment' },
+        loadComponent: () =>
+          import('./finance/finance-balances').then((module) => module.FinanceBalances),
+      },
+      {
+        path: 'allocate',
+        loadComponent: () =>
+          import('./finance/finance-allocate').then((module) => module.FinanceAllocate),
+      },
+      {
+        path: 'exceptions',
+        loadComponent: () =>
+          import('./finance/finance-exceptions').then((module) => module.FinanceExceptions),
+      },
+      {
+        path: 'audit',
+        loadComponent: () => import('./finance/finance-audit').then((module) => module.FinanceAudit),
+      },
+    ],
+  },
+  {
+    path: 'legacy',
+    title: 'V3 overview | Reconcile Engine',
     loadComponent: () => import('./runs/overview').then((module) => module.Overview),
   },
   {

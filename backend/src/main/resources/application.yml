@@ -30,6 +30,7 @@ logging:
     format:
       console: ${RECONCILE_LOG_FORMAT:}
 reconcile:
+  demo-enabled: ${RECONCILE_DEMO_ENABLED:true}
   processor-url: ${RECONCILE_PROCESSOR_URL:http://127.0.0.1:8090}
   worker-count: ${RECONCILE_WORKERS:2}
   poll-millis: ${RECONCILE_POLL_MILLIS:1000}

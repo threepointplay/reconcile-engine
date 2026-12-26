@@ -17,10 +17,11 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           routerLinkActive="active"
           [routerLinkActiveOptions]="{ exact: true }"
           ariaCurrentWhenActive="page"
-          >Overview</a
+          >Workspaces</a
         >
+        <a routerLink="/legacy" routerLinkActive="active" ariaCurrentWhenActive="page">V3 overview</a>
         <a routerLink="/runs" routerLinkActive="active" ariaCurrentWhenActive="page">Run history</a>
-        <a routerLink="/import" routerLinkActive="active" ariaCurrentWhenActive="page">Import files</a>
+        <a routerLink="/import" routerLinkActive="active" ariaCurrentWhenActive="page">V3 import</a>
       </nav>
     </aside>
     <main id="workspace-content" tabindex="-1">

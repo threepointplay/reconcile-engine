@@ -1,0 +1,320 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+
+import { Kind, Page } from '../shared/api';
+
+export interface Workspace {
+  id: string;
+  name: string;
+  revision: number;
+  createdAt: string;
+}
+
+export interface Control {
+  currency: string;
+  invoiceTotal: string;
+  outstanding: string;
+  paymentTotal: string;
+  unapplied: string;
+  allocated: string;
+  valid: boolean;
+}
+
+export interface Balance {
+  id: string;
+  kind: Kind;
+  sourceNamespace: string;
+  sourceId: string;
+  customer: string | null;
+  reference: string | null;
+  date: string;
+  currency: string;
+  totalMinor: string;
+  remainingMinor: string;
+  status: string;
+  importId: string;
+  sourceRecord: number;
+}
+
+export interface AllocationLine {
+  paymentId: string;
+  invoiceId: string;
+  amountMinor: string;
+}
+
+export interface BalancePreview {
+  revision: number;
+  balances: {
+    id: string;
+    kind: Kind;
+    sourceId: string;
+    currency: string;
+    beforeMinor: string;
+    afterMinor: string;
+  }[];
+}
+
+export interface Settlement {
+  id: string;
+  type: string;
+  actor: string;
+  reason: string;
+  reversesId: string | null;
+  reversedBy: string | null;
+  createdAt: string;
+  lines: AllocationLine[];
+}
+
+export interface ImportPreview {
+  headers: string[];
+  mapping: Record<string, string>;
+  sample: Record<string, string>[];
+  issues: { record: number; code: string; message: string }[];
+  records: number;
+  accepted: number;
+  duplicates: number;
+  valid: boolean;
+}
+
+export interface ImportBatch {
+  id: string;
+  kind: Kind;
+  sourceNamespace: string;
+  filename: string;
+  createdAt: string;
+  result: ImportPreview;
+}
+
+export interface MatchRun {
+  id: string;
+  createdAt: string;
+  windowDays: number;
+  snapshot: {
+    evaluatedRecords: number;
+    automaticGroups: number;
+    automaticAllocations: number;
+    exceptions: number;
+    recordLimitReached: boolean;
+    controls: Control[];
+  };
+}
+
+export interface Proposal {
+  id: string;
+  evidence: string;
+  lines: AllocationLine[];
+  decision: 'CONFIRM' | 'REJECT' | null;
+}
+
+export interface ExceptionCase {
+  id: string;
+  runId: string;
+  category: string;
+  message: string;
+  reviewState: string;
+  related: Balance[];
+  proposals: Proposal[];
+}
+
+export type ReviewAction = 'CONFIRM' | 'REJECT' | 'DISMISS';
+
+export interface ReviewCommand {
+  proposalId: string | null;
+  action: ReviewAction;
+  actor: string;
+  reason: string;
+  expectedRevision: number | null;
+}
+
+export interface Decision extends Omit<ReviewCommand, 'expectedRevision'> {
+  id: string;
+  exceptionId: string;
+  settlementId: string | null;
+  resultingState: string;
+  createdAt: string;
+}
+
+export function workspaceId(): string {
+  return inject(ActivatedRoute).parent?.snapshot.paramMap.get('workspaceId') ?? '';
+}
+
+export class RequestKey {
+  private signature?: string;
+  private key = '';
+
+  for(payload: unknown): string {
+    const signature = JSON.stringify(payload);
+    if (signature !== this.signature || !this.key) {
+      this.signature = signature;
+      this.key = crypto.randomUUID();
+    }
+    return this.key;
+  }
+
+  clear(): void {
+    this.key = '';
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class FinanceApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/v4/workspaces';
+  url(id: string): string {
+    return `${this.base}/${id}`;
+  }
+
+  workspaces(page = 0) {
+    return firstValueFrom(this.http.get<Page<Workspace>>(this.base, { params: { page } }));
+  }
+
+  create(requestId: string, name: string) {
+    return firstValueFrom(this.http.post<Workspace>(this.base, { requestId, name }));
+  }
+
+  demo() {
+    return firstValueFrom(this.http.post<Workspace>(`${this.base}/demo`, {}));
+  }
+
+  workspace(id: string) {
+    return firstValueFrom(this.http.get<Workspace>(this.url(id)));
+  }
+
+  controls(id: string) {
+    return firstValueFrom(this.http.get<Control[]>(`${this.url(id)}/controls`));
+  }
+
+  records(id: string, kind: Kind, search = '', status = '', page = 0) {
+    return firstValueFrom(
+      this.http.get<Page<Balance>>(`${this.url(id)}/records`, {
+        params: { kind, search, status, page },
+      }),
+    );
+  }
+
+  record(id: string, record: string, page = 0) {
+    return firstValueFrom(
+      this.http.get<{ balance: Balance; history: Page<Settlement> }>(
+        `${this.url(id)}/records/${record}`,
+        { params: { page } },
+      ),
+    );
+  }
+
+  imports(id: string, page = 0) {
+    return firstValueFrom(
+      this.http.get<Page<ImportBatch>>(`${this.url(id)}/imports`, { params: { page } }),
+    );
+  }
+
+  previewImport(id: string, file: File, kind: Kind, namespace: string, mapping: Record<string, string>) {
+    return firstValueFrom(
+      this.http.post<ImportPreview>(
+        `${this.url(id)}/imports/preview`,
+        this.csv(file, kind, namespace, mapping),
+      ),
+    );
+  }
+
+  import(
+    id: string,
+    key: string,
+    file: File,
+    kind: Kind,
+    namespace: string,
+    mapping: Record<string, string>,
+  ) {
+    return firstValueFrom(
+      this.http.post<ImportBatch>(`${this.url(id)}/imports`, this.csv(file, kind, namespace, mapping), {
+        headers: { 'Idempotency-Key': key },
+      }),
+    );
+  }
+
+  preview(id: string, lines: AllocationLine[]) {
+    return firstValueFrom(this.http.post<BalancePreview>(`${this.url(id)}/allocations/preview`, lines));
+  }
+
+  allocate(
+    id: string,
+    requestId: string,
+    expectedRevision: number,
+    lines: AllocationLine[],
+    actor: string,
+    reason: string,
+  ) {
+    return firstValueFrom(
+      this.http.post<Settlement>(`${this.url(id)}/allocations`, {
+        requestId,
+        expectedRevision,
+        lines,
+        actor,
+        reason,
+      }),
+    );
+  }
+
+  allocations(id: string, page = 0) {
+    return firstValueFrom(
+      this.http.get<Page<Settlement>>(`${this.url(id)}/allocations`, { params: { page } }),
+    );
+  }
+
+  reverse(id: string, operation: string, requestId: string, actor: string, reason: string) {
+    return firstValueFrom(
+      this.http.post<Settlement>(`${this.url(id)}/allocations/${operation}/reverse`, {
+        requestId,
+        actor,
+        reason,
+      }),
+    );
+  }
+
+  runs(id: string, page = 0) {
+    return firstValueFrom(this.http.get<Page<MatchRun>>(`${this.url(id)}/runs`, { params: { page } }));
+  }
+
+  run(id: string, requestId: string, windowDays: number, autoReferences: boolean) {
+    return firstValueFrom(
+      this.http.post<MatchRun>(`${this.url(id)}/runs`, { requestId, windowDays, autoReferences }),
+    );
+  }
+
+  getRun(id: string, run: string) {
+    return firstValueFrom(this.http.get<MatchRun>(`${this.url(id)}/runs/${run}`));
+  }
+
+  exceptions(id: string, run: string, state: string, search: string, page = 0) {
+    return firstValueFrom(
+      this.http.get<Page<ExceptionCase>>(`${this.url(id)}/runs/${run}/exceptions`, {
+        params: { state, search, page },
+      }),
+    );
+  }
+
+  review(id: string, exception: string, requestId: string, command: ReviewCommand) {
+    return firstValueFrom(
+      this.http.post<Decision>(`${this.url(id)}/exceptions/${exception}/reviews`, {
+        requestId,
+        ...command,
+      }),
+    );
+  }
+
+  decisions(id: string, page = 0) {
+    return firstValueFrom(
+      this.http.get<Page<Decision>>(`${this.url(id)}/reviews`, { params: { page } }),
+    );
+  }
+
+  private csv(file: File, kind: Kind, namespace: string, mapping: Record<string, string>): FormData {
+    const data = new FormData();
+    data.set('file', file);
+    data.set('kind', kind);
+    data.set('namespace', namespace);
+    data.set('mapping', JSON.stringify(mapping));
+    return data;
+  }
+}

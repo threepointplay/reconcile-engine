@@ -1,5 +1,6 @@
 {
   "singleQuote": true,
+  "endOfLine": "auto",
   "printWidth": 105,
   "overrides": [
     {

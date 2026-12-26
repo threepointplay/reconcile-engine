@@ -30,17 +30,25 @@ class FinanceController {
     private final FinanceStore store;
     private final WorkspaceImports imports;
     private final AllocationService allocations;
+    private final DemoWorkspace demo;
     private final ObjectMapper mapper;
 
     FinanceController(
             FinanceStore store,
             WorkspaceImports imports,
             AllocationService allocations,
+            DemoWorkspace demo,
             ObjectMapper mapper) {
         this.store = store;
         this.imports = imports;
         this.allocations = allocations;
+        this.demo = demo;
         this.mapper = mapper;
+    }
+
+    @PostMapping("/demo")
+    Workspace demo() {
+        return demo.open();
     }
 
     @GetMapping
