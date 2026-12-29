@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       publish:
-        description: "Approve GHCR publication and creation of a draft GitHub release from main"
+        description: "Approve publication of the tested versioned images to GHCR"
         type: boolean
         default: false
 
@@ -38,7 +38,7 @@ jobs:
           test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("backend/pom.xml").findtext("{*}version"))')" = "$VERSION"
           test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("launcher/ReconcileEngine/ReconcileEngine.csproj").findtext("./PropertyGroup/Version"))')" = "$VERSION"
           if [[ "$PUBLISH" == true ]]; then
-            test "$GITHUB_REF" = refs/heads/main
+            test "$GITHUB_REF_TYPE" = branch
             published_tag="$(git ls-remote --tags origin "refs/tags/$VERSION")"
             test -z "$published_tag"
           fi
@@ -109,12 +109,12 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: inputs.publish && github.ref_type == 'branch'
     needs: [version, verify, windows, images]
     environment: release-publication
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
     env:
       VERSION: ${{ inputs.version }}
@@ -149,10 +149,3 @@ jobs:
           docker compose "${compose[@]}" pull --policy always
           docker compose "${compose[@]}" up --no-build --pull never --wait --wait-timeout 180
           bash scripts/verify-compose-persistence.sh http://127.0.0.1:8080 "${compose[@]}"
-      - name: Create a draft GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          asset="dist/windows/reconcile-engine-$VERSION-windows-x64.zip"
-          gh release create "$VERSION" "$asset" "$asset.sha256" --target "$GITHUB_SHA" --draft \
-            --title "Reconcile Engine $VERSION — Windows Distribution" --notes-file docs/v4.1-release-notes.md

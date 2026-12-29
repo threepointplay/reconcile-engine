@@ -85,13 +85,13 @@ extracted release folder to `dist/windows`. [Launcher build instructions](../lau
 ```
 
 The **Prepare Windows release** workflow accepts `v4.1.0`. Its default
-dispatch builds, verifies and retains review artifacts. For publication,
-configure approval on the `release-publication` environment and dispatch from
-`main` with **publish** explicitly selected. The gated job pushes the tested
-versioned images, pulls them to run the packaged configuration and creates a
-draft GitHub release. Before publishing the draft, approve package visibility
-and test pulls from the intended user environment. Private packages require
-an authorized local Docker login. [Release workflow](../.github/workflows/release.yml)
+dispatch builds, verifies and retains review artifacts. To publish images,
+configure approval and allowed branches on the `release-publication`
+environment and dispatch from the verified release branch with **publish**
+selected. The gated job pushes the tested versioned images and verifies the
+packaged configuration against GHCR. Make the packages public and verify
+anonymous downloads and the extracted package on Windows before creating the
+tag and GitHub release. [Release workflow](../.github/workflows/release.yml)
 
 ## Native development
 
