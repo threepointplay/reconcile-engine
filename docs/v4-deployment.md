@@ -89,7 +89,9 @@ dispatch builds, verifies and retains review artifacts. To publish images,
 configure approval and allowed branches on the `release-publication`
 environment and dispatch from the verified release branch with **publish**
 selected. The gated job pushes the tested versioned images and verifies the
-packaged configuration against GHCR. Make the packages public and verify
+packaged configuration against GHCR. When resuming an interrupted publication,
+pass verified existing digests as a JSON object in **retained_images** using
+the Compose service names. Make the packages public and verify
 anonymous downloads and the extracted package on Windows before creating the
 tag and GitHub release. [Release workflow](../.github/workflows/release.yml)
 

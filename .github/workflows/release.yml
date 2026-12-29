@@ -11,6 +11,10 @@ on:
         description: "Approve publication of the tested versioned images to GHCR"
         type: boolean
         default: false
+      retained_images:
+        description: "JSON object of verified existing image digests to retain when resuming"
+        type: string
+        default: "{}"
 
 permissions:
   contents: read
@@ -31,12 +35,16 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
+          RETAINED_IMAGES: ${{ inputs.retained_images }}
         run: |
           [[ "$VERSION" =~ ^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           test "v$(jq -r .version frontend/package.json)" = "$VERSION"
           test "v$(jq -r .version frontend/package-lock.json)" = "$VERSION"
           test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("backend/pom.xml").findtext("{*}version"))')" = "$VERSION"
           test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("launcher/ReconcileEngine/ReconcileEngine.csproj").findtext("./PropertyGroup/Version"))')" = "$VERSION"
+          jq -e 'type == "object" and all(to_entries[];
+            (.key | IN("backend", "frontend", "processor")) and
+            (.value | test("^sha256:[a-f0-9]{64}$")))' <<< "$RETAINED_IMAGES" >/dev/null
           if [[ "$PUBLISH" == true ]]; then
             test "$GITHUB_REF_TYPE" = branch
             published_tag="$(git ls-remote --tags origin "refs/tags/$VERSION")"
@@ -92,9 +100,11 @@ jobs:
           unzip -q "dist/windows/$bundle-windows-x64.zip" -d dist/windows
           compose=(-p reconcile-release-build -f "dist/windows/$bundle/compose.yaml")
           trap 'docker compose "${compose[@]}" down --volumes' EXIT
-          docker compose build
+          RECONCILE_IMAGE_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" docker compose build
           for service in backend frontend processor; do
             docker image tag "reconcile-v3-$service" "$IMAGE_PREFIX-$service:$VERSION"
+            source="$(docker image inspect "$IMAGE_PREFIX-$service:$VERSION" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
+            test "$source" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           done
           docker image pull postgres:17.9-alpine
           docker compose "${compose[@]}" up --no-build --pull never --wait --wait-timeout 180
@@ -119,6 +129,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       IMAGE_PREFIX: ${{ needs.version.outputs.image_prefix }}
+      RETAINED_IMAGES: ${{ inputs.retained_images }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
@@ -138,8 +149,19 @@ jobs:
         run: |
           docker image load --input "dist/reconcile-images-$VERSION.tar.gz"
           for service in backend frontend processor; do
-            docker image push "$IMAGE_PREFIX-$service:$VERSION"
-            docker image rm "$IMAGE_PREFIX-$service:$VERSION"
+            image="$IMAGE_PREFIX-$service:$VERSION"
+            expected="$(jq -r --arg service "$service" '.[$service] // empty' <<< "$RETAINED_IMAGES")"
+            if [[ -n "$expected" ]]; then
+              actual="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
+              test "$actual" = "$expected"
+            else
+              if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+                echo "::error::$image already exists. Supply its verified digest in retained_images to resume publication."
+                exit 1
+              fi
+              docker image push --platform linux/amd64 "$image"
+            fi
+            docker image rm "$image"
           done
           bundle="reconcile-engine-$VERSION"
           (cd dist/windows && sha256sum --check "$bundle-windows-x64.zip.sha256")

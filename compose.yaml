@@ -1,5 +1,8 @@
 name: reconcile-v3
 
+x-image-labels: &image-labels
+  org.opencontainers.image.source: ${RECONCILE_IMAGE_SOURCE:-https://github.com/threepointplay/reconcile-engine}
+
 services:
   database:
     image: postgres:17.9-alpine
@@ -19,6 +22,7 @@ services:
     build:
       context: .
       dockerfile: deploy/processor.Dockerfile
+      labels: *image-labels
     environment:
       RECONCILE_AI_ENDPOINT: ${RECONCILE_AI_ENDPOINT:-}
       RECONCILE_AI_MODEL: ${RECONCILE_AI_MODEL:-}
@@ -33,7 +37,9 @@ services:
     stop_grace_period: 20s
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      labels: *image-labels
     environment:
       RECONCILE_BIND: 0.0.0.0
       RECONCILE_DB_URL: jdbc:postgresql://database:5432/reconcile
@@ -55,7 +61,9 @@ services:
     stop_grace_period: 35s
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      labels: *image-labels
     ports:
       - "127.0.0.1:${RECONCILE_PORT:-8080}:8080"
     depends_on:
