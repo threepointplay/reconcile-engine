@@ -1,25 +1,33 @@
-# Reconcile Engine V4
+# Reconcile Engine
 
-Reconcile invoice and payment exports across repeated imports. Review exceptions against the original CSVs, approve split allocations and reverse incorrect settlements with a reason. Per-currency controls show what is outstanding, unapplied and allocated.
+Reconcile Engine matches invoice and payment exports across repeated imports. A payment may cover part of an invoice, several invoices or one of multiple plausible invoices. The workspace tracks what's outstanding and unapplied by currency, and gives operators the original CSV evidence to review exceptions.
 
-## Run the application
+PostgreSQL transactions protect allocations across imports, concurrent reviewers and reversals. Bounded deterministic matching can post eligible explicit references and presents ambiguous cases for review. An optional advisory can rank existing proposals for an operator.
 
-Start Docker and run the application from the source repository.
+![Sample workspace showing CAD and USD control totals, reconciliation settings and run history](docs/screenshots/v4.1-workspace.png)
+
+[Watch the 89-second workflow demonstration](docs/v4.1-demo.mp4) · [See the verification results](docs/v4.1-verification.md)
+
+The demonstration uses synthetic transactions on the native Windows development stack.
+
+## Install on Windows
+
+1. Install and start Docker Desktop in Linux containers mode.
+2. Download `reconcile-engine-v4.1.0-windows-x64.zip` from GitHub Releases once the release is published, then extract the entire ZIP.
+3. Double-click `ReconcileEngine.exe` and select **Start Application**. The first start downloads the versioned images. Your browser opens when the workspace is ready.
+4. Select **Open sample workspace**. The sample includes split payments, overpayments, repeated imports, ambiguous matches and a reversal.
+
+Use **Stop Application** to stop the services and keep your database. The launcher is unsigned. The release includes two batch files as fallback launch and stop options. [GitHub Releases](https://github.com/threepointplay/reconcile-engine/releases) · [Deployment and backup guide](docs/v4-deployment.md)
+
+### Run from source
+
+With Docker running, start the source build and open the loopback workspace.
 
 ```sh
 docker compose up --build --wait
 ```
 
-Select **Open sample workspace**. The synthetic sample demonstrates split and combined payments, a many-to-many allocation, an overpayment, a repeated import, an ambiguous case and a reversal. It runs with advisory disabled. [Open Reconcile Engine](http://127.0.0.1:8080)
-
-### Release downloads
-
-The versioned bundle contains a Compose file that pulls prebuilt images from GitHub Container Registry. After the release is published, download and extract `reconcile-engine-v4.0.0.zip`, then run these commands from the extracted directory. Docker with Compose v2 is the runtime prerequisite. [GitHub releases](https://github.com/threepointplay/reconcile-engine/releases) · [Deployment and backup guide](docs/v4-deployment.md)
-
-```sh
-docker compose pull
-docker compose up --wait
-```
+[Open Reconcile Engine](http://127.0.0.1:8080)
 
 ## Reconciliation workflow
 
@@ -27,8 +35,6 @@ docker compose up --wait
 2. Run reconciliation. The engine can post eligible explicit references. Compare amount- and date-based candidates in the exception queue.
 3. Preview and confirm a proposal with a recorded reason, or build a manual allocation group. Review invoice and payment balances separately.
 4. Import the next batch, inspect or reverse prior allocations from **Audit**, and export current balances and history.
-
-![V4 workspace overview showing CAD and USD control totals, reconciliation settings and run history](docs/screenshots/v4-overview.png)
 
 The workspace supports one-to-one, many-to-one, one-to-many and many-to-many allocations, with partial invoices and residual payments. Imported invoice amounts represent original totals. Exact reimports are deduplicated and a source conflict rejects the batch. [Financial rules and transactions](docs/v4-financial-model.md)
 
@@ -38,10 +44,18 @@ The workspace supports one-to-one, many-to-one, one-to-many and many-to-many all
 
 ```mermaid
 flowchart LR
-    UI["Angular workspace"] -->|"REST via Nginx"| API["Spring Boot and Java 21"]
-    API -->|"Imports, balances, decisions"| DB[("PostgreSQL and Flyway")]
-    API -->|"Legacy jobs and optional advisory"| PY["Python processor"]
-    PY -->|"V3 reports and controls"| DUCK["DuckDB"]
+    Launcher["Windows launcher · .NET / WinForms"]
+    Browser["Default browser"]
+    Launcher -->|"Opens when ready"| Browser
+    Launcher -->|"Starts and stops services"| Compose
+    Browser -->|"127.0.0.1"| Nginx
+    subgraph Compose["Docker Compose"]
+        Nginx["Nginx"] -->|"Serves"| UI["Angular workspace"]
+        Nginx -->|"Proxies REST"| API["Spring Boot · V4 matcher"]
+        API -->|"Imports, balances and audit"| DB[("PostgreSQL · Flyway")]
+        API -->|"V3 jobs and advisory"| PY["Python processor"]
+        PY -->|"V3 matching and reports"| DUCK["DuckDB"]
+    end
     PY -. "Opt-in candidate ranking" .-> LLM["Structured Chat Completions"]
 ```
 
@@ -83,7 +97,7 @@ The largest run reached the configured 500-group automatic posting limit. Additi
 
 The live provider produced 11 valid structured abstentions and one failed response. Two cases had no eligible proposals. Median inference latency was 6.94 seconds across provider calls. [Corpus and evaluation method](docs/v4-advisory.md)
 
-The local suite passed 107 Python tests in both dependency environments, 43 Java tests with PostgreSQL, eight Angular tests and four Playwright workflows through Nginx. The V3 baseline recorded 96, 31, five and two respectively. The V4 release Compose file and GitHub workflows passed static validation. Container startup remains pending on a Docker host. [Verification workflow](.github/workflows/ci.yml) · [V3 baseline record](docs/v3-development.md#recorded-verification)
+The Windows verification run passed 107 Python tests in each dependency environment, 43 Java tests with PostgreSQL, eight Angular tests and four Playwright workflows through native Nginx. Compose runtime verification requires a Docker host. [V4.1 verification](docs/v4.1-verification.md) · [CI workflow](.github/workflows/ci.yml) · [V3 baseline record](docs/v3-development.md#recorded-verification)
 
 ## Limits
 

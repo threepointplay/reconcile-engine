@@ -1,6 +1,6 @@
 # Run and operate Reconcile Engine V4
 
-Use Docker with the Compose v2 plugin. The release images target Linux `amd64` containers. On Windows or macOS, Docker Desktop runs the containers. A source checkout is useful for development. A published release bundle contains a standalone `compose.yaml`, an example environment file and this guide.
+Use Docker with the Compose v2 plugin. The release images target Linux `amd64` containers. The Windows x64 release includes an unsigned, self-contained WinForms launcher, independent batch fallbacks, a pinned `compose.yaml` and a sample environment file. A source checkout is available for development.
 
 ## Start
 
@@ -10,7 +10,13 @@ Run this command from a source checkout.
 docker compose up --build --wait
 ```
 
-For a published release, extract `reconcile-engine-v4.0.0.zip` into a local directory. Run these commands from that directory.
+On Windows, start Docker Desktop with Linux containers, extract
+`reconcile-engine-v4.1.0-windows-x64.zip` into a local directory, double-click
+`ReconcileEngine.exe` and select **Start Application**. The launcher downloads
+missing images and opens the browser after Compose and the loopback API are
+ready. Select **View Logs** to inspect the four services. The two batch files
+provide a terminal fallback. The published `compose.yaml` also works directly
+from the extracted directory on a Docker host with Linux `amd64` containers.
 
 ```sh
 docker compose pull
@@ -31,7 +37,10 @@ docker compose logs database frontend
 
 The Nginx health endpoint is `http://127.0.0.1:8080/health`. The backend readiness check includes PostgreSQL. Flyway applies pending migrations at startup. For database authentication errors, verify that `RECONCILE_DB_PASSWORD` matches the password that initialized the volume. PostgreSQL initialization variables set the password only on a fresh data directory. The backend emits JSON structured logs in Compose. Review import validation messages and download the original batch for source-level issues. Optional live advisory calls require an endpoint implementing structured Chat Completions. [Advisory configuration and failure behavior](v4-advisory.md)
 
-Stop services with `down` to retain the database volume.
+On Windows, use **Stop Application** to stop the containers and retain
+database data and container logs. Closing the browser or launcher leaves the
+services running. The database lives in `reconcile-v3_workspace-db`. On a
+Docker host, `down` removes containers and retains the database volume.
 
 ```sh
 docker compose down
@@ -59,9 +68,30 @@ Open representative workspaces and verify their currency controls and history be
 
 ## Upgrade and release
 
-Back up first. Run `docker compose down`, replace the release bundle's `compose.yaml` with the approved new version and run `docker compose pull` and `docker compose up --wait`. Keep the project name and environment settings. With a source checkout, load the approved source revision and run `docker compose up --build --wait`. Flyway upgrades V3 data in place and leaves legacy runs accessible alongside V4 workspaces.
+Back up first. Stop the application and extract the new release into its own
+directory. Copy your existing `.env` settings if you customized them and start
+the new executable. Keep the same Compose project name and Docker Desktop
+installation. With a source checkout, load the approved source revision and
+run `docker compose up --build --wait`. Flyway upgrades V3 data in place and
+leaves legacy runs accessible alongside V4 workspaces.
 
-The maintainer can manually dispatch **Release images** on `main` with `v4.0.0`, after approving publication. The workflow runs the full verification workflow, publishes three versioned GHCR images, runs a fresh install using those images and creates a draft GitHub release containing `compose.yaml` and `reconcile-engine-v4.0.0.zip`. Before publishing the draft for anonymous downloads, make the matching GHCR packages available to the intended audience. Use a GitHub token with package read permission and `docker login ghcr.io` for private packages.
+Build the review package from the repository root on Windows with the pinned
+.NET SDK. The script writes the ZIP, a standalone ZIP SHA-256 checksum and the
+extracted release folder to `dist/windows`. [Launcher build instructions](../launcher/README.md)
+
+```powershell
+./scripts/package-windows.ps1
+./scripts/test-windows-package.ps1 -ZipPath dist/windows/reconcile-engine-v4.1.0-windows-x64.zip
+```
+
+The **Prepare Windows release** workflow accepts `v4.1.0`. Its default
+dispatch builds, verifies and retains review artifacts. For publication,
+configure approval on the `release-publication` environment and dispatch from
+`main` with **publish** explicitly selected. The gated job pushes the tested
+versioned images, pulls them to run the packaged configuration and creates a
+draft GitHub release. Before publishing the draft, approve package visibility
+and test pulls from the intended user environment. Private packages require
+an authorized local Docker login. [Release workflow](../.github/workflows/release.yml)
 
 ## Native development
 
