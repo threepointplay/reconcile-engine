@@ -11,7 +11,7 @@
     </parent>
     <groupId>io.reconcile</groupId>
     <artifactId>workspace</artifactId>
-    <version>4.0.0</version>
+    <version>4.1.0</version>
     <name>Reconcile Engine Workspace</name>
     <properties>
         <java.version>21</java.version>

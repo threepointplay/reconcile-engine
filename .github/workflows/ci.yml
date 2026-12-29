@@ -95,7 +95,7 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 180
         env:
           RECONCILE_V4_AI_MODE: mock
-      - name: Verify browser workflows
+      - name: Verify source-build browser workflows
         working-directory: frontend
         env:
           WORKSPACE_BASE_URL: http://127.0.0.1:8080
@@ -104,18 +104,34 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm run e2e
-      - name: Test fresh install with prebuilt images
+      - name: Compare a source-build workspace before and after restart
+        env:
+          RECONCILE_V4_AI_MODE: mock
+        run: bash scripts/verify-compose-persistence.sh http://127.0.0.1:8080
+      - name: Start the release configuration with locally tagged images
         env:
           RECONCILE_IMAGE_PREFIX: reconcile-smoke
           RECONCILE_VERSION: verify
           RECONCILE_PORT: "8081"
+          RECONCILE_V4_AI_MODE: mock
         run: |
           for service in backend frontend processor; do
             docker image tag "reconcile-v3-$service" "reconcile-smoke-$service:verify"
           done
           docker compose -p reconcile-release-smoke -f deploy/compose.release.yaml up --pull never --wait --wait-timeout 180
-          curl --fail --silent http://127.0.0.1:8081/health
-          curl --fail --silent -X POST http://127.0.0.1:8081/api/v4/workspaces/demo | jq -e '.name == "Sample workspace"'
+      - name: Verify prebuilt-release browser workflows
+        working-directory: frontend
+        env:
+          WORKSPACE_BASE_URL: http://127.0.0.1:8081
+          E2E_ADVISORY_MODE: mock
+        run: npm run e2e
+      - name: Compare a release workspace before and after restart
+        env:
+          RECONCILE_IMAGE_PREFIX: reconcile-smoke
+          RECONCILE_VERSION: verify
+          RECONCILE_PORT: "8081"
+          RECONCILE_V4_AI_MODE: mock
+        run: bash scripts/verify-compose-persistence.sh http://127.0.0.1:8081 -p reconcile-release-smoke -f deploy/compose.release.yaml
       - if: failure()
         run: docker compose logs --no-color
       - uses: actions/upload-artifact@v4
