@@ -6,9 +6,9 @@ PostgreSQL transactions protect allocations across imports, concurrent reviewers
 
 ![Sample workspace showing CAD and USD control totals, reconciliation settings and run history](docs/screenshots/v4.1-workspace.png)
 
-[Watch the 89-second workflow demonstration](docs/v4.1-demo.mp4) · [See the verification results](docs/v4.1-verification.md)
+[Watch the 103-second workflow demonstration](docs/v4.1-demo.mp4) · [See the verification results](docs/v4.1-verification.md)
 
-The demonstration uses synthetic transactions on the native Windows development stack.
+The demonstration starts with the Windows launcher and follows synthetic transactions in the containerized workspace.
 
 ## Install on Windows
 
@@ -97,7 +97,7 @@ The largest run reached the configured 500-group automatic posting limit. Additi
 
 The live provider produced 11 valid structured abstentions and one failed response. Two cases had no eligible proposals. Median inference latency was 6.94 seconds across provider calls. [Corpus and evaluation method](docs/v4-advisory.md)
 
-The Windows verification run passed 107 Python tests in each dependency environment, 43 Java tests with PostgreSQL, eight Angular tests and four Playwright workflows through native Nginx. Compose runtime verification requires a Docker host. [V4.1 verification](docs/v4.1-verification.md) · [CI workflow](.github/workflows/ci.yml) · [V3 baseline record](docs/v3-development.md#recorded-verification)
+Verification passed 107 Python tests in each dependency environment, 43 Java tests with containerized PostgreSQL and the Python processor, eight Angular tests, and four Playwright workflows against each Compose configuration. Release testing also exercised in-place upgrade and the Windows launcher. [V4.1 verification](docs/v4.1-verification.md) · [CI workflow](.github/workflows/ci.yml) · [V3 baseline record](docs/v3-development.md#recorded-verification)
 
 ## Limits
 
