@@ -290,8 +290,8 @@ internal sealed class LauncherForm : Form
 
     private bool OfferDocker()
     {
-        var installedInDefaultLocation = File.Exists(DockerCommand.DesktopPath);
-        var prompt = installedInDefaultLocation
+        var desktop = DockerCommand.FindDesktop();
+        var prompt = desktop is not null
             ? "The Linux engine is unavailable. Start Docker Desktop and wait for it to become ready?"
             : "Start Docker Desktop from the Windows Start menu in Linux containers mode. Wait here for it to become ready?";
         if (MessageBox.Show(this, prompt, "Docker Desktop", MessageBoxButtons.OKCancel, MessageBoxIcon.Information)
@@ -300,9 +300,9 @@ internal sealed class LauncherForm : Form
             return false;
         }
 
-        if (installedInDefaultLocation)
+        if (desktop is not null)
         {
-            Process.Start(new ProcessStartInfo(DockerCommand.DesktopPath) { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(desktop) { UseShellExecute = true })?.Dispose();
         }
 
         return true;

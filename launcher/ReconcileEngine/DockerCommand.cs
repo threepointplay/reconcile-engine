@@ -19,11 +19,17 @@ internal sealed class DockerCommand(string releaseDirectory) : IDockerCommand
 {
     private const string LinuxEngine = "npipe:////./pipe/dockerDesktopLinuxEngine";
 
-    public static readonly string DesktopPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        "Docker", "Docker", "Docker Desktop.exe");
+    private static readonly string[] DesktopDirectories =
+    [
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Docker", "Docker"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DockerDesktop"),
+    ];
 
     public bool IsInstalled => FindCli() is not null;
+
+    public static string? FindDesktop() =>
+        DesktopDirectories.Select(directory => Path.Combine(directory, "Docker Desktop.exe"))
+            .FirstOrDefault(File.Exists);
 
     public async Task<CommandResult> RunAsync(
         string[] arguments, TimeSpan timeout, CancellationToken cancellation)
@@ -83,8 +89,10 @@ internal sealed class DockerCommand(string releaseDirectory) : IDockerCommand
 
     private static string? FindCli()
     {
-        var desktopCli = Path.Combine(Path.GetDirectoryName(DesktopPath)!, "resources", "bin", "docker.exe");
-        if (File.Exists(desktopCli))
+        var desktopCli = DesktopDirectories
+            .Select(directory => Path.Combine(directory, "resources", "bin", "docker.exe"))
+            .FirstOrDefault(File.Exists);
+        if (desktopCli is not null)
         {
             return desktopCli;
         }
