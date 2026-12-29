@@ -25,8 +25,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-%DOCKER% info --format "{{.OSType}}" 2>nul | findstr.exe /x "linux" >nul
-if errorlevel 1 (
+set "ENGINE_READY="
+for /f "delims=" %%A in ('%DOCKER% info --format "{{.OSType}}" 2^>nul') do if "%%A"=="linux" set "ENGINE_READY=1"
+if not defined ENGINE_READY (
     echo Start Docker Desktop in Linux containers mode, wait for its engine, and try again.
     exit /b 1
 )
@@ -46,12 +47,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "BINDING="
-for /f "delims=" %%A in ('%COMPOSE% port frontend 8080 ^| findstr.exe /r /x "127\.0\.0\.1:[0-9][0-9]*"') do set "BINDING=%%A"
-if not defined BINDING (
+set "LOOPBACK_PORT="
+for /f "tokens=1,2 delims=:" %%A in ('%COMPOSE% port frontend 8080 2^>nul') do if "%%A"=="127.0.0.1" set "LOOPBACK_PORT=%%B"
+for /f "delims=0123456789" %%A in ("%LOOPBACK_PORT%") do set "LOOPBACK_PORT="
+if not defined LOOPBACK_PORT (
     echo The application has no loopback port. Check the release configuration.
     exit /b 1
 )
+set "BINDING=127.0.0.1:%LOOPBACK_PORT%"
 
 "%SystemRoot%\System32\curl.exe" --noproxy "*" --fail --silent --show-error --max-time 5 --output NUL "http://%BINDING%/api/v4/workspaces"
 if errorlevel 1 (
