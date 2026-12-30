@@ -59,6 +59,40 @@ try
     Check(docker.Commands.All(command => !command.Contains(" down ") && !command.Contains("--volumes")), "Keep persistent volumes.");
     Check(await workspace.LogsAsync(default) == "backend | startup complete", "Keep logs available after stopping.");
     Console.WriteLine("PASS non-destructive stop, project isolation and log access");
+
+    var envPath = Path.Combine(directory, ".env");
+    const string unrelated = "RECONCILE_PORT=18080\nCUSTOM='first line\nRECONCILE_AI_MODEL=inside value\nlast line'\n";
+    await File.WriteAllTextAsync(envPath, unrelated + "export RECONCILE_V4_AI_MODE: off\nRECONCILE_AI_API_KEY='old-test-key'\n");
+    var original = await workspace.ReadAiSettingsAsync(default);
+    var live = new AiSettings("live", AiSettings.GroqEndpoint, AiSettings.GroqModel, "fixture-key", "15");
+    docker.AiMode = "live";
+    docker.ProcessorState = "running";
+    Check(await workspace.SaveAiSettingsAsync(live, original, progress.Add, default) == "AI settings saved and applied.",
+        "Apply settings to a running processor.");
+    Check(docker.Commands.Last().EndsWith("up --no-deps --no-build --pull never --wait --wait-timeout 90 processor"),
+        "Recreate only the processor when settings change.");
+    var env = await File.ReadAllTextAsync(envPath);
+    Check(env.StartsWith(unrelated), "Preserve unrelated settings, including multiline values.");
+    Check(!env.Contains("old-test-key") && env.Contains("RECONCILE_V4_AI_MODE=\"live\""),
+        "Replace the old key and mode without duplicates.");
+
+    docker.AiMode = "off";
+    docker.ProcessorState = "exited";
+    var off = new AiSettings("off", live.Endpoint, live.Model, live.ApiKey, live.Timeout);
+    Check((await workspace.SaveAiSettingsAsync(off, live, progress.Add, default)).Contains("next time"),
+        "Defer settings for a stopped processor.");
+    Check(docker.Commands.Last().EndsWith("ps --all --format {{.State}} processor"),
+        "Saving settings must leave stopped services stopped.");
+    Console.WriteLine("PASS local AI settings, processor-only apply, and stopped workspace");
+
+    using var provider = new ProbeProvider();
+    using var probe = new HttpClient(provider);
+    await AiConnection.TestAsync(probe, live, default);
+    provider.Reply = """{"choices":[false]}""";
+    await Reject(() => AiConnection.TestAsync(probe, live, default), "expected structured response");
+    var invalid = new AiSettings("live", "http://api.groq.com", live.Model, live.ApiKey, live.Timeout);
+    await Reject(() => AiConnection.TestAsync(probe, invalid, default), "HTTPS or loopback");
+    Console.WriteLine("PASS authenticated synthetic connection test and sanitized failures");
 }
 finally
 {
@@ -97,6 +131,8 @@ internal sealed class DockerFixture : IDockerCommand
     public string Error { get; set; } = "Test failure";
     public string Rows { get; set; } = HealthyRows;
     public string Binding { get; set; } = "127.0.0.1:18080";
+    public string AiMode { get; set; } = "off";
+    public string ProcessorState { get; set; } = "";
     public List<string> Commands { get; } = [];
 
     public Task<CommandResult> RunAsync(string[] arguments, TimeSpan timeout, CancellationToken cancellation)
@@ -113,12 +149,35 @@ internal sealed class DockerFixture : IDockerCommand
             "compose version --short" => "2.40.3",
             "info --format {{.OSType}}" => "linux",
             _ when command.EndsWith("config --services") => "database\nprocessor\nbackend\nfrontend\n",
+            _ when command.EndsWith("config --format json processor") =>
+                AiMode == "off" && ProcessorState.Length == 0
+                    ? """{"services":{"processor":{"environment":{"RECONCILE_V4_AI_MODE":"off","RECONCILE_AI_API_KEY":"old-test-key"}}}}"""
+                    : $$"""{"services":{"processor":{"environment":{"RECONCILE_V4_AI_MODE":"{{AiMode}}","RECONCILE_AI_ENDPOINT":"{{AiSettings.GroqEndpoint}}","RECONCILE_AI_MODEL":"{{AiSettings.GroqModel}}","RECONCILE_AI_API_KEY":"fixture-key"} } } }""",
+            _ when command.EndsWith("ps --all --format {{.State}} processor") => ProcessorState,
             _ when command.Contains("ps --all") => Rows,
             _ when command.EndsWith("port frontend 8080") => Binding,
             _ when command.Contains("logs --no-color") => "backend | startup complete",
             _ => "",
         };
         return Task.FromResult(new CommandResult(0, output, ""));
+    }
+}
+
+internal sealed class ProbeProvider : HttpMessageHandler
+{
+    public string Reply { get; set; } = """{"choices":[{"finish_reason":"stop","message":{"content":"{\"alias\":\"test-1\"}"}}]}""";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var content = await request.Content!.ReadAsStringAsync(cancellationToken);
+        if (request.Method != HttpMethod.Post || request.RequestUri?.AbsoluteUri != AiSettings.GroqEndpoint
+            || request.Headers.Authorization?.Parameter != "fixture-key"
+            || !content.Contains("json_schema") || !content.Contains("test-1"))
+        {
+            throw new Exception("The connection test must authenticate and send only a structured synthetic probe.");
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Reply) };
     }
 }
 

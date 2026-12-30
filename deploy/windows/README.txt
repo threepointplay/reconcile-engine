@@ -20,6 +20,19 @@ Use Open Application to reopen the browser. The Launch Reconcile Engine.bat
 and Stop Reconcile Engine.bat files are independent fallback entry points.
 Keep all extracted files together.
 
+AI advisory
+-----------
+AI Settings starts in Disabled mode. To use Groq, select Live and Groq, enter
+your API key, then select Test Connection. The test sends synthetic data to
+openai/gpt-oss-120b. Save to update the processor if it is running, or apply
+these settings on the next start.
+
+Select Offline mock to try advisory without a provider. Custom uses your own
+Chat Completions endpoint and model. The test runs from Windows, and the
+application needs to reach the endpoint from the processor container.
+Select Disabled to turn off V4 advisory. Live advisory sends candidate
+features to the provider. Keep the local .env file private.
+
 Stop, back up and upgrade
 ------------------------
 Select Stop Application in the launcher. Closing the browser or the

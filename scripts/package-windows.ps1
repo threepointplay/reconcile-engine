@@ -3,6 +3,8 @@ param(
     [string] $OutputDirectory = 'dist/windows',
     [ValidatePattern('^ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*$')]
     [string] $ImagePrefix = 'ghcr.io/threepointplay/reconcile-engine',
+    [ValidatePattern('^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')]
+    [string] $ImageVersion,
     [string] $Dotnet = 'dotnet',
     [switch] $NoRestore
 )
@@ -16,6 +18,7 @@ $version = 'v' + ([xml](Get-Content -Raw -LiteralPath $project)).Project.Propert
 if ($version -cnotmatch '^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw "Invalid launcher version $version"
 }
+if (-not $ImageVersion) { $ImageVersion = $version }
 
 $releaseName = "reconcile-engine-$version"
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
@@ -78,9 +81,11 @@ foreach ($name in $inputs.Keys) {
 
 $compose = Get-Content -Raw -LiteralPath (Join-Path $root 'deploy/compose.release.yaml')
 $compose = $compose -creplace '\$\{RECONCILE_IMAGE_PREFIX:-[^}]+\}', $ImagePrefix
-$compose = $compose -creplace '\$\{RECONCILE_VERSION:-[^}]+\}', $version
+$compose = $compose -creplace '\$\{RECONCILE_PROCESSOR_VERSION:-\$\{RECONCILE_VERSION:-[^}]+\}\}', $version
+$compose = $compose -creplace '\$\{RECONCILE_VERSION:-[^}]+\}', $ImageVersion
 foreach ($service in 'backend', 'frontend', 'processor') {
-    $expectedImage = "image: $ImagePrefix-${service}:${version}"
+    $serviceVersion = if ($service -eq 'processor') { $version } else { $ImageVersion }
+    $expectedImage = "image: $ImagePrefix-${service}:${serviceVersion}"
     if (-not $compose.Contains($expectedImage)) { throw "Missing pinned image $expectedImage" }
 }
 $lf = [string][char]10

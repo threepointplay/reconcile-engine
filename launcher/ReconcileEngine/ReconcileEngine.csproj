@@ -5,7 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>4.1.0</Version>
+    <Version>4.1.1</Version>
     <Product>Reconcile Engine</Product>
     <AssemblyTitle>Reconcile Engine Launcher</AssemblyTitle>
     <Description>Launch and manage the local Reconcile Engine workspace</Description>

@@ -13,11 +13,19 @@ The demonstration starts with the Windows launcher and follows synthetic transac
 ## Install on Windows
 
 1. Install and start Docker Desktop in Linux containers mode.
-2. Download `reconcile-engine-v4.1.0-windows-x64.zip` from GitHub Releases once the release is published, then extract the entire ZIP.
+2. Download `reconcile-engine-v4.1.1-windows-x64.zip` and its `.sha256` file from GitHub Releases, then extract the entire ZIP. The ZIP also includes checksums for the extracted files.
 3. Double-click `ReconcileEngine.exe` and select **Start Application**. The first start downloads the versioned images. Your browser opens when the workspace is ready.
 4. Select **Open sample workspace**. The sample includes split payments, overpayments, repeated imports, ambiguous matches and a reversal.
 
 Use **Stop Application** to stop the services and keep your database. The launcher is unsigned. The release includes two batch files as fallback launch and stop options. [GitHub Releases](https://github.com/threepointplay/reconcile-engine/releases) · [Deployment and backup guide](docs/v4-deployment.md)
+
+### Configure AI advisory
+
+Advisory starts **Disabled**. Open **AI Settings** in the Windows launcher, select **Live** and **Groq**, then enter your API key in the masked field. Select **Test Connection** to send a synthetic structured request to `openai/gpt-oss-120b`. Save to apply the settings. The launcher updates the processor if it is running. For a stopped workspace, the settings apply on the next start.
+
+Use **Offline mock** to try the advisory without a provider, or select **Custom** to configure a compatible Chat Completions endpoint and model. The connection test runs from Windows. A custom endpoint used by the application must also be reachable from the processor container. Use **Disabled** to turn off V4 advisory. Live advisory sends candidate features to the selected provider. The launcher stores credentials in the local `.env` beside the executable. Keep that file private. [Advisory data and limits](docs/v4-advisory.md)
+
+The v4.1.1 Windows bundle uses the published v4.1.0 backend and frontend images with an updated processor image that identifies itself to Groq.
 
 ### Run from source
 
@@ -96,6 +104,8 @@ The largest run reached the configured 500-group automatic posting limit. Additi
 | Local Llama 3 live | — | 0.0% | 0 (0.0%) | 13 |
 
 The live provider produced 11 valid structured abstentions and one failed response. Two cases had no eligible proposals. Median inference latency was 6.94 seconds across provider calls. [Corpus and evaluation method](docs/v4-advisory.md)
+
+For v4.1.1, Groq `openai/gpt-oss-120b` returned 10 valid responses and two provider failures across 12 live calls on the same 14-case corpus. Five cases received a recommendation and four were correct, for 80.0% top-1 precision and 57.1% recall. Median call latency was 602 ms. Reported usage was 3,795 input tokens and 2,197 output tokens. [Advisory benchmark](scripts/benchmark_group_advice.py)
 
 Verification passed 107 Python tests in each dependency environment, 43 Java tests with containerized PostgreSQL and the Python processor, eight Angular tests, and four Playwright workflows against each Compose configuration. Release testing also exercised in-place upgrade and the Windows launcher. [V4.1 verification](docs/v4.1-verification.md) · [CI workflow](.github/workflows/ci.yml) · [V3 baseline record](docs/v3-development.md#recorded-verification)
 

@@ -11,7 +11,7 @@ docker compose up --build --wait
 ```
 
 On Windows, start Docker Desktop with Linux containers, extract
-`reconcile-engine-v4.1.0-windows-x64.zip` into a local directory, double-click
+`reconcile-engine-v4.1.1-windows-x64.zip` into a local directory, double-click
 `ReconcileEngine.exe` and select **Start Application**. The launcher downloads
 missing images and opens the browser after Compose and the loopback API are
 ready. Select **View Logs** to inspect the four services. The two batch files

@@ -23,3 +23,11 @@ The launcher uses a fixed local Docker Desktop Linux pipe. Both entry points
 use Compose health checks, resolve the published frontend port and probe the
 local API. Stop only stops the four workspace services. Closing the launcher
 leaves running services available in the browser.
+
+To build the v4.1.1 Windows ZIP with the existing v4.1.0 backend and frontend
+images and the updated processor, run these commands from the repository root.
+
+```powershell
+./scripts/package-windows.ps1 -ImageVersion v4.1.0
+./scripts/test-windows-package.ps1 -ZipPath dist/windows/reconcile-engine-v4.1.1-windows-x64.zip
+```

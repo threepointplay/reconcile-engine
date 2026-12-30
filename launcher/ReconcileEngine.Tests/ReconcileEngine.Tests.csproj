@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ReconcileEngine/AiConnection.cs" Link="AiConnection.cs" />
+    <Compile Include="../ReconcileEngine/AiSettings.cs" Link="AiSettings.cs" />
     <Compile Include="../ReconcileEngine/DockerCommand.cs" Link="DockerCommand.cs" />
     <Compile Include="../ReconcileEngine/Workspace.cs" Link="Workspace.cs" />
   </ItemGroup>

@@ -21,6 +21,7 @@ internal sealed class LauncherForm : Form
     private readonly Button open = new() { Text = "Open Application", Enabled = false };
     private readonly Button logs = new() { Text = "View Logs", Enabled = false };
     private readonly Button stop = new() { Text = "Stop Application", Enabled = false };
+    private readonly Button aiSettings = new() { Text = "AI Settings" };
     private WorkspaceStatus status = new("Checking", "Unknown", "Not started", null);
     private bool busy;
     private bool refreshing;
@@ -36,7 +37,7 @@ internal sealed class LauncherForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        ClientSize = new Size(515, 360);
+        ClientSize = new Size(515, 400);
         BackColor = Color.FromArgb(244, 247, 250);
         ForeColor = Ink;
         Controls.Add(BuildLayout());
@@ -52,6 +53,7 @@ internal sealed class LauncherForm : Form
         open.Click += async (_, _) => await RunAsync(OpenAsync);
         logs.Click += async (_, _) => await RunAsync(ViewLogsAsync);
         stop.Click += async (_, _) => await RunAsync(StopAsync);
+        aiSettings.Click += async (_, _) => await RunAsync(ConfigureAiAsync);
         FormClosed += (_, _) =>
         {
             poll.Dispose();
@@ -71,7 +73,7 @@ internal sealed class LauncherForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 81));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 121));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label
         {
@@ -101,15 +103,18 @@ internal sealed class LauncherForm : Form
         AddStatusRow(states, 2, "Application", applicationStatus);
         layout.Controls.Add(states, 0, 2);
 
-        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 3));
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 3));
+        actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 3));
         AddButton(actions, start, 0, 0);
         AddButton(actions, open, 1, 0);
         AddButton(actions, logs, 0, 1);
         AddButton(actions, stop, 1, 1);
+        AddButton(actions, aiSettings, 0, 2);
+        actions.SetColumnSpan(aiSettings, 2);
         start.BackColor = Color.FromArgb(24, 75, 112);
         start.ForeColor = Color.White;
         layout.Controls.Add(actions, 0, 3);
@@ -163,6 +168,7 @@ internal sealed class LauncherForm : Form
         open.Enabled = !busy && status.Address is not null;
         logs.Enabled = !busy && status.Docker == "Ready";
         stop.Enabled = logs.Enabled && status.Application is not ("Not started" or "Stopped");
+        aiSettings.Enabled = !busy;
     }
 
     private void SetMessage(string text, bool error = false)
@@ -261,6 +267,16 @@ internal sealed class LauncherForm : Form
         await workspace.StopAsync(lifetime.Token);
         SetStatus(new("Ready", "Stopped", "Stopped", null));
         SetMessage("Services stopped. The workspace database is saved.");
+    }
+
+    private async Task ConfigureAiAsync()
+    {
+        var current = await workspace.ReadAiSettingsAsync(lifetime.Token);
+        using var dialog = new AiSettingsForm(current);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Settings is { } settings)
+        {
+            SetMessage(await workspace.SaveAiSettingsAsync(settings, current, text => SetMessage(text), lifetime.Token));
+        }
     }
 
     private async Task ViewLogsAsync()

@@ -97,6 +97,69 @@ internal sealed class Workspace(string releaseDirectory, IDockerCommand docker, 
         }
     }
 
+    public async Task<AiSettings> ReadAiSettingsAsync(CancellationToken cancellation)
+    {
+        RequireConfiguration();
+        await RequireComposeAsync(cancellation);
+        var result = await RunComposeAsync(["config", "--format", "json", "processor"], ProbeTimeout, cancellation);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException("Compose could not read the AI settings. Check the local .env file.");
+        }
+
+        return AiSettings.FromCompose(result.Output);
+    }
+
+    public async Task<string> SaveAiSettingsAsync(
+        AiSettings settings, AiSettings original, Action<string> progress, CancellationToken cancellation)
+    {
+        try
+        {
+            settings.Save(releaseDirectory, original);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Could not save AI settings. Check write access to the release folder and its .env file.");
+        }
+
+        var effective = await ReadAiSettingsAsync(cancellation);
+        if (effective.Mode != settings.Mode || effective.Endpoint != settings.Endpoint
+            || effective.Model != settings.Model || effective.ApiKey != settings.ApiKey)
+        {
+            throw new InvalidOperationException(
+                "Settings saved to .env, but Compose resolved different values. Check for environment overrides before starting the application.");
+        }
+
+        const string nextStart = "AI settings saved. They will apply the next time you start the application.";
+        if (!await EngineReadyAsync(cancellation))
+        {
+            return nextStart;
+        }
+
+        var status = await RunComposeAsync(["ps", "--all", "--format", "{{.State}}", "processor"], ProbeTimeout, cancellation);
+        if (!status.Succeeded)
+        {
+            throw new InvalidOperationException("AI settings saved. Start the application to apply them.");
+        }
+
+        if (!status.Output.Split('\n', StringSplitOptions.TrimEntries).Any(state => state is "running" or "restarting"))
+        {
+            return nextStart;
+        }
+
+        progress("Applying AI settings to the processor");
+        // Compose recreates the processor when its environment changes. A plain restart retains the old environment.
+        var result = await RunComposeAsync(
+            ["up", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90", "processor"],
+            TimeSpan.FromMinutes(2), cancellation);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException("AI settings saved. The processor did not become healthy. Use Start Application to retry.");
+        }
+
+        return "AI settings saved and applied.";
+    }
+
     public async Task<string> LogsAsync(CancellationToken cancellation)
     {
         await RequireReadyEngineAsync(cancellation);

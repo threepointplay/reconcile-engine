@@ -76,7 +76,12 @@ class JsonEndpoint:
             raise ValueError("The AI key must be a single printable token.")
 
     def post(self, payload: dict[str, object]) -> dict[str, object]:
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        # Identify the application explicitly. Groq's edge rejects urllib's default user agent.
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "ReconcileEngine/4.1.1",
+        }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         request = Request(self.url, data=json.dumps(payload).encode(), headers=headers)

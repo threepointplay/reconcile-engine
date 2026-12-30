@@ -11,6 +11,10 @@ on:
         description: "Approve publication of the tested versioned images to GHCR"
         type: boolean
         default: false
+      image_version:
+        description: "Existing backend and frontend image tag for a processor and launcher patch"
+        type: string
+        default: ""
       retained_images:
         description: "JSON object of verified existing image digests to retain when resuming"
         type: string
@@ -28,6 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_prefix: ${{ steps.check.outputs.image_prefix }}
+      image_version: ${{ steps.check.outputs.image_version }}
+      build_services: ${{ steps.check.outputs.build_services }}
     steps:
       - uses: actions/checkout@v6
       - name: Validate package versions
@@ -35,12 +41,14 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
+          IMAGE_VERSION: ${{ inputs.image_version || inputs.version }}
           RETAINED_IMAGES: ${{ inputs.retained_images }}
         run: |
           [[ "$VERSION" =~ ^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "v$(jq -r .version frontend/package.json)" = "$VERSION"
-          test "v$(jq -r .version frontend/package-lock.json)" = "$VERSION"
-          test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("backend/pom.xml").findtext("{*}version"))')" = "$VERSION"
+          [[ "$IMAGE_VERSION" =~ ^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "v$(jq -r .version frontend/package.json)" = "$IMAGE_VERSION"
+          test "v$(jq -r .version frontend/package-lock.json)" = "$IMAGE_VERSION"
+          test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("backend/pom.xml").findtext("{*}version"))')" = "$IMAGE_VERSION"
           test "v$(python3 -c 'from xml.etree import ElementTree as E; print(E.parse("launcher/ReconcileEngine/ReconcileEngine.csproj").findtext("./PropertyGroup/Version"))')" = "$VERSION"
           jq -e 'type == "object" and all(to_entries[];
             (.key | IN("backend", "frontend", "processor")) and
@@ -51,6 +59,12 @@ jobs:
             test -z "$published_tag"
           fi
           echo "image_prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "image_version=$IMAGE_VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$IMAGE_VERSION" == "$VERSION" ]]; then
+            echo "build_services=backend frontend processor" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_services=processor" >> "$GITHUB_OUTPUT"
+          fi
 
   verify:
     needs: version
@@ -70,9 +84,10 @@ jobs:
       - name: Build and validate the Windows package
         env:
           IMAGE_PREFIX: ${{ needs.version.outputs.image_prefix }}
+          IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
           VERSION: ${{ inputs.version }}
         run: |
-          ./scripts/package-windows.ps1 -ImagePrefix $env:IMAGE_PREFIX
+          ./scripts/package-windows.ps1 -ImagePrefix $env:IMAGE_PREFIX -ImageVersion $env:IMAGE_VERSION
           ./scripts/test-windows-package.ps1 -ZipPath "dist/windows/reconcile-engine-$env:VERSION-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -87,6 +102,8 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       IMAGE_PREFIX: ${{ needs.version.outputs.image_prefix }}
+      IMAGE_VERSION: ${{ needs.version.outputs.image_version }}
+      BUILD_SERVICES: ${{ needs.version.outputs.build_services }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
@@ -100,17 +117,22 @@ jobs:
           unzip -q "dist/windows/$bundle-windows-x64.zip" -d dist/windows
           compose=(-p reconcile-release-build -f "dist/windows/$bundle/compose.yaml")
           trap 'docker compose "${compose[@]}" down --volumes' EXIT
-          RECONCILE_IMAGE_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" docker compose build
-          for service in backend frontend processor; do
+          read -ra services <<< "$BUILD_SERVICES"
+          RECONCILE_IMAGE_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" docker compose build "${services[@]}"
+          images=()
+          for service in "${services[@]}"; do
             docker image tag "reconcile-v3-$service" "$IMAGE_PREFIX-$service:$VERSION"
             source="$(docker image inspect "$IMAGE_PREFIX-$service:$VERSION" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
             test "$source" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            images+=("$IMAGE_PREFIX-$service:$VERSION")
           done
           docker image pull postgres:17.9-alpine
+          if [[ "$IMAGE_VERSION" != "$VERSION" ]]; then
+            docker compose "${compose[@]}" pull backend frontend
+          fi
           docker compose "${compose[@]}" up --no-build --pull never --wait --wait-timeout 180
           bash scripts/verify-compose-persistence.sh http://127.0.0.1:8080 "${compose[@]}"
-          docker image save "$IMAGE_PREFIX-backend:$VERSION" "$IMAGE_PREFIX-frontend:$VERSION" \
-            "$IMAGE_PREFIX-processor:$VERSION" | gzip -1 > "dist/reconcile-images-$VERSION.tar.gz"
+          docker image save "${images[@]}" | gzip -1 > "dist/reconcile-images-$VERSION.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: reconcile-images-${{ inputs.version }}
@@ -129,6 +151,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       IMAGE_PREFIX: ${{ needs.version.outputs.image_prefix }}
+      BUILD_SERVICES: ${{ needs.version.outputs.build_services }}
       RETAINED_IMAGES: ${{ inputs.retained_images }}
     steps:
       - uses: actions/checkout@v6
@@ -148,7 +171,8 @@ jobs:
       - name: Publish and test versioned images
         run: |
           docker image load --input "dist/reconcile-images-$VERSION.tar.gz"
-          for service in backend frontend processor; do
+          read -ra services <<< "$BUILD_SERVICES"
+          for service in "${services[@]}"; do
             image="$IMAGE_PREFIX-$service:$VERSION"
             expected="$(jq -r --arg service "$service" '.[$service] // empty' <<< "$RETAINED_IMAGES")"
             if [[ -n "$expected" ]]; then

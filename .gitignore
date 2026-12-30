@@ -16,5 +16,6 @@ dist/
 /frontend/playwright-report/
 /frontend/test-results/
 /.env
+/.env.*.tmp
 /launcher/**/bin/
 /launcher/**/obj/

@@ -16,7 +16,7 @@ services:
       retries: 20
 
   processor:
-    image: ${RECONCILE_IMAGE_PREFIX:-ghcr.io/threepointplay/reconcile-engine}-processor:${RECONCILE_VERSION:-v4.1.0}
+    image: ${RECONCILE_IMAGE_PREFIX:-ghcr.io/threepointplay/reconcile-engine}-processor:${RECONCILE_PROCESSOR_VERSION:-${RECONCILE_VERSION:-v4.1.1}}
     environment:
       RECONCILE_AI_ENDPOINT: ${RECONCILE_AI_ENDPOINT:-}
       RECONCILE_AI_MODEL: ${RECONCILE_AI_MODEL:-}
