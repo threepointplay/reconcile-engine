@@ -1,4 +1,6 @@
-Reconcile Engine for Windows x64
+
+Clerklet for Windows x64
+Reconciliation made simple.
 
 Requirements
 ------------
@@ -10,14 +12,14 @@ runtime. The executable is unsigned.
 Start the application
 ---------------------
 1. Extract the entire ZIP into a local folder.
-2. Double-click ReconcileEngine.exe and select Start Application.
+2. Double-click Clerklet.exe and select Start Application.
 3. Wait for readiness. Your default browser opens automatically.
-4. Select Open sample workspace to explore synthetic invoices and payments.
+4. Name your workspace to begin or select Open sample workspace to explore synthetic invoices and payments.
 
 The first start requires internet access to download the pinned images from
 GitHub Container Registry and Docker Hub. Later starts reuse local images.
-Use Open Application to reopen the browser. The Launch Reconcile Engine.bat
-and Stop Reconcile Engine.bat files are independent fallback entry points.
+Use Open Application to reopen the browser. The Launch Clerklet.bat
+and Stop Clerklet.bat files are independent fallback entry points.
 Keep all extracted files together.
 
 AI advisory

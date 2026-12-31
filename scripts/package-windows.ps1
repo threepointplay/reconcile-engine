@@ -1,3 +1,4 @@
+
 [CmdletBinding()]
 param(
     [string] $OutputDirectory = 'dist/windows',
@@ -20,17 +21,17 @@ if ($version -cnotmatch '^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
 }
 if (-not $ImageVersion) { $ImageVersion = $version }
 
-$releaseName = "reconcile-engine-$version"
+$releaseName = "clerklet-$version"
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $null = New-Item -ItemType Directory -Force -Path $output
 $staging = Join-Path $output "${releaseName}-staging"
 $bundle = Join-Path $output $releaseName
 $null = New-Item -ItemType Directory -Force -Path $bundle
 $inputs = [ordered]@{
-    'ReconcileEngine.exe'           = Join-Path $staging 'ReconcileEngine.exe'
-    'Launch Reconcile Engine.bat'   = Join-Path $root 'deploy/windows/Launch Reconcile Engine.bat'
-    'Stop Reconcile Engine.bat'     = Join-Path $root 'deploy/windows/Stop Reconcile Engine.bat'
-    'Compose Reconcile Engine.cmd'  = Join-Path $root 'deploy/windows/Compose Reconcile Engine.cmd'
+    'Clerklet.exe'           = Join-Path $staging 'Clerklet.exe'
+    'Launch Clerklet.bat'   = Join-Path $root 'deploy/windows/Launch Clerklet.bat'
+    'Stop Clerklet.bat'     = Join-Path $root 'deploy/windows/Stop Clerklet.bat'
+    'Compose Clerklet.cmd'  = Join-Path $root 'deploy/windows/Compose Clerklet.cmd'
     'README.txt'                    = Join-Path $root 'deploy/windows/README.txt'
     '.env.example'                  = Join-Path $root '.env.example'
 }

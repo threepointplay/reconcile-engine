@@ -1,6 +1,7 @@
+
 # Windows launcher
 
-ReconcileEngine.exe is a WinForms utility for the existing Compose workspace.
+Clerklet.exe is a WinForms utility for the existing Compose workspace.
 The installed Docker Desktop Linux engine runs the application. The launcher
 uses the release directory beside the executable, the `reconcile-v3`
 Compose project and the existing `workspace-db` volume.
@@ -15,7 +16,7 @@ dotnet publish ReconcileEngine -c Release -warnaserror
 ```
 
 The executable is written to
-`ReconcileEngine/bin/Release/net10.0-windows/win-x64/publish/ReconcileEngine.exe`.
+`ReconcileEngine/bin/Release/net10.0-windows/win-x64/publish/Clerklet.exe`.
 Place it beside a release `compose.yaml` before launching. Build and test
 commands require the SDK. The published executable includes the runtime.
 
@@ -24,10 +25,9 @@ use Compose health checks, resolve the published frontend port and probe the
 local API. Stop only stops the four workspace services. Closing the launcher
 leaves running services available in the browser.
 
-To build the v4.1.1 Windows ZIP with the existing v4.1.0 backend and frontend
-images and the updated processor, run these commands from the repository root.
+To check packaging against the historical Docker image versions, run these commands from the repository root. These images predate the Clerklet UI. Use a source Compose build to exercise the redesign. Before release, align all version fields with newly verified images.
 
 ```powershell
 ./scripts/package-windows.ps1 -ImageVersion v4.1.0
-./scripts/test-windows-package.ps1 -ZipPath dist/windows/reconcile-engine-v4.1.1-windows-x64.zip
+./scripts/test-windows-package.ps1 -ZipPath dist/windows/clerklet-v4.1.1-windows-x64.zip
 ```

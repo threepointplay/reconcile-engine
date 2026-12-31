@@ -1,3 +1,4 @@
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -12,12 +13,12 @@ if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expect
 }
 
 # Exercise the extracted executable and fallback from a distinct working directory.
-$target = Join-Path $zip.DirectoryName ("Reconcile smoke $([char]0x00E9) " + [Guid]::NewGuid())
+$target = Join-Path $zip.DirectoryName ("Clerklet smoke $([char]0x00E9) " + [Guid]::NewGuid())
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath $target
 $folders = @(Get-ChildItem -LiteralPath $target -Directory)
 if ($folders.Count -ne 1) { throw 'Expected one extracted release folder.' }
 $bundle = $folders[0]
-$exe = Join-Path $bundle.FullName 'ReconcileEngine.exe'
+$exe = Join-Path $bundle.FullName 'Clerklet.exe'
 $compose = Join-Path $bundle.FullName 'compose.yaml'
 $outside = $zip.DirectoryName
 $child = $null
@@ -27,16 +28,16 @@ try {
     do {
         if ($child.HasExited) { throw "The launcher exited early with code $($child.ExitCode)." }
         $child.Refresh()
-        if ($child.MainWindowTitle -eq 'Reconcile Engine') { break }
+        if ($child.MainWindowTitle -eq 'Clerklet') { break }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $deadline)
-    if ($child.MainWindowTitle -ne 'Reconcile Engine') { throw 'The launcher window did not appear.' }
+    if ($child.MainWindowTitle -ne 'Clerklet') { throw 'The launcher window did not appear.' }
     Write-Output 'The packaged launcher opened from a separate directory.'
 
     $savedCompose = "$compose.saved"
     Move-Item -LiteralPath $compose -Destination $savedCompose
     try {
-        foreach ($name in 'Launch Reconcile Engine.bat', 'Stop Reconcile Engine.bat') {
+        foreach ($name in 'Launch Clerklet.bat', 'Stop Clerklet.bat') {
             $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32/cmd.exe'))
             $start.WorkingDirectory = $outside
             $start.UseShellExecute = $false

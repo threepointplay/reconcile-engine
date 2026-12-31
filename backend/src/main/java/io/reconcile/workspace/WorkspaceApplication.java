@@ -1,3 +1,4 @@
+
 package io.reconcile.workspace;
 
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
@@ -9,7 +10,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 /** Entry point for the transactional workspace and its database-backed workers. */
 @SpringBootApplication
 @EnableScheduling
-@OpenAPIDefinition(info = @Info(title = "Reconcile Engine Workspace", version = "v1"))
+@OpenAPIDefinition(info = @Info(title = "Clerklet Workspace", version = "v1"))
 public class WorkspaceApplication {
 
     public static void main(String[] args) {

@@ -1,4 +1,5 @@
-# Run and operate Reconcile Engine V4
+
+# Run and operate Clerklet
 
 Use Docker with the Compose v2 plugin. The release images target Linux `amd64` containers. The Windows x64 release includes an unsigned, self-contained WinForms launcher, independent batch fallbacks, a pinned `compose.yaml` and a sample environment file. A source checkout is available for development.
 
@@ -10,7 +11,9 @@ Run this command from a source checkout.
 docker compose up --build --wait
 ```
 
-On Windows, start Docker Desktop with Linux containers, extract
+New Windows review builds use `Clerklet.exe` and a `clerklet-<version>-windows-x64.zip` archive. Start Docker Desktop in Linux containers mode and extract the entire folder. Use **Start Application**. The current redesign requires a source build until updated images ship.
+
+For the historical Windows package, start Docker Desktop with Linux containers, extract
 `reconcile-engine-v4.1.1-windows-x64.zip` into a local directory, double-click
 `ReconcileEngine.exe` and select **Start Application**. The launcher downloads
 missing images and opens the browser after Compose and the loopback API are
@@ -81,10 +84,10 @@ extracted release folder to `dist/windows`. [Launcher build instructions](../lau
 
 ```powershell
 ./scripts/package-windows.ps1
-./scripts/test-windows-package.ps1 -ZipPath dist/windows/reconcile-engine-v4.1.0-windows-x64.zip
+./scripts/test-windows-package.ps1 -ZipPath dist/windows/clerklet-v4.1.1-windows-x64.zip
 ```
 
-The **Prepare Windows release** workflow accepts `v4.1.0`. Its default
+The **Prepare Windows release** workflow checks source versions. Align the frontend, backend, processor and launcher versions before building a new release. Its default
 dispatch builds, verifies and retains review artifacts. To publish images,
 configure approval and allowed branches on the `release-publication`
 environment and dispatch from the verified release branch with **publish**

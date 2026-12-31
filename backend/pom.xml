@@ -1,3 +1,4 @@
+
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -12,7 +13,7 @@
     <groupId>io.reconcile</groupId>
     <artifactId>workspace</artifactId>
     <version>4.1.0</version>
-    <name>Reconcile Engine Workspace</name>
+    <name>Clerklet Workspace</name>
     <properties>
         <java.version>21</java.version>
         <springdoc.version>3.2.1</springdoc.version>

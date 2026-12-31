@@ -9,7 +9,7 @@ internal static class Program
         using var instance = new Mutex(true, @"Local\ReconcileEngine.Launcher", out var firstInstance);
         if (!firstInstance)
         {
-            MessageBox.Show("Reconcile Engine Launcher is already open.", "Reconcile Engine",
+            MessageBox.Show("Clerklet Launcher is already open.", "Clerklet",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }

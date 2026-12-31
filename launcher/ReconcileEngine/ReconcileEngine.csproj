@@ -1,3 +1,4 @@
+
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -6,9 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>4.1.1</Version>
-    <Product>Reconcile Engine</Product>
-    <AssemblyTitle>Reconcile Engine Launcher</AssemblyTitle>
-    <Description>Launch and manage the local Reconcile Engine workspace</Description>
+    <AssemblyName>Clerklet</AssemblyName>
+    <RootNamespace>ReconcileEngine</RootNamespace>
+    <Product>Clerklet</Product>
+    <AssemblyTitle>Clerklet Launcher</AssemblyTitle>
+    <Description>Launch and manage the local Clerklet workspace</Description>
     <ApplicationIcon>ReconcileEngine.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

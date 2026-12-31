@@ -1,3 +1,4 @@
+
 @echo off
 setlocal DisableDelayedExpansion
 if not exist "compose.yaml" (
@@ -61,7 +62,7 @@ if errorlevel 1 (
     echo The loopback API did not respond successfully. Check the service logs and retry.
     exit /b 1
 )
-echo Reconcile Engine is running at http://%BINDING%/.
+echo Clerklet is running at http://%BINDING%/.
 start "" "http://%BINDING%/"
 exit /b %errorlevel%
 

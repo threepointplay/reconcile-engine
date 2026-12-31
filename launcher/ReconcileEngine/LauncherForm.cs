@@ -1,3 +1,4 @@
+
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -6,7 +7,7 @@ namespace ReconcileEngine;
 
 internal sealed class LauncherForm : Form
 {
-    private static readonly Color Ink = Color.FromArgb(20, 37, 57);
+    private static readonly Color Ink = Color.FromArgb(23, 40, 32);
     private static readonly Color Muted = Color.FromArgb(66, 86, 107);
     private static readonly Color Green = Color.FromArgb(18, 104, 81);
     private static readonly Color Red = Color.FromArgb(152, 40, 36);
@@ -30,7 +31,7 @@ internal sealed class LauncherForm : Form
     public LauncherForm(Workspace workspace)
     {
         this.workspace = workspace;
-        Text = "Reconcile Engine";
+        Text = "Clerklet";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -38,7 +39,7 @@ internal sealed class LauncherForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         ClientSize = new Size(515, 400);
-        BackColor = Color.FromArgb(244, 247, 250);
+        BackColor = Color.FromArgb(247, 248, 246);
         ForeColor = Ink;
         Controls.Add(BuildLayout());
         AcceptButton = start;
@@ -77,13 +78,13 @@ internal sealed class LauncherForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label
         {
-            Text = "Reconcile Engine",
+            Text = "Clerklet",
             Font = new Font("Segoe UI Semibold", 22F),
             Dock = DockStyle.Fill,
         }, 0, 0);
         layout.Controls.Add(new Label
         {
-            Text = $"Version {Application.ProductVersion.Split('+')[0]}",
+            Text = $"Reconciliation made simple.   ·   Version {Application.ProductVersion.Split('+')[0]}",
             ForeColor = Muted,
             Dock = DockStyle.Fill,
         }, 0, 1);
@@ -115,7 +116,7 @@ internal sealed class LauncherForm : Form
         AddButton(actions, stop, 1, 1);
         AddButton(actions, aiSettings, 0, 2);
         actions.SetColumnSpan(aiSettings, 2);
-        start.BackColor = Color.FromArgb(24, 75, 112);
+        start.BackColor = Color.FromArgb(37, 77, 69);
         start.ForeColor = Color.White;
         layout.Controls.Add(actions, 0, 3);
 
@@ -246,7 +247,7 @@ internal sealed class LauncherForm : Form
     {
         var address = await workspace.StartAsync(text => SetMessage(text), OfferDocker, lifetime.Token);
         SetStatus(new("Ready", "Healthy", "Running", address));
-        SetMessage("Reconcile Engine is running.");
+        SetMessage("Clerklet is running.");
         OpenBrowser(address);
     }
 
@@ -257,7 +258,7 @@ internal sealed class LauncherForm : Form
         SetStatus(current);
         var address = current.Address
             ?? throw new InvalidOperationException("The workspace is unavailable. Start the application or check View Logs.");
-        SetMessage("Reconcile Engine is running.");
+        SetMessage("Clerklet is running.");
         OpenBrowser(address);
     }
 
@@ -285,7 +286,7 @@ internal sealed class LauncherForm : Form
         var content = await workspace.LogsAsync(lifetime.Token);
         using var viewer = new Form
         {
-            Text = "Reconcile Engine Logs",
+            Text = "Clerklet Logs",
             StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(800, 465),
             ShowInTaskbar = false,
