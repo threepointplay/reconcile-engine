@@ -97,15 +97,46 @@ class FinanceController {
             @RequestParam Kind kind,
             @RequestParam(defaultValue = "") @Size(max = 256) String search,
             @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "") @Size(max = 3) String currency,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
         store.workspace(workspace, false);
-        if (!Set.of("", "AVAILABLE", "OUTSTANDING", "UNAPPLIED", "PARTIAL", "SETTLED", "ALLOCATED")
+        if (!Set.of(
+                        "",
+                        "APPLIED",
+                        "AVAILABLE",
+                        "OUTSTANDING",
+                        "UNAPPLIED",
+                        "PARTIAL",
+                        "SETTLED",
+                        "ALLOCATED")
                 .contains(status)) {
             throw ApiException.invalid("INVALID_STATUS", "Choose a supported financial status.");
         }
         String query = SourceCsv.key(search);
-        return store.records(workspace, kind, query == null ? "" : query, status, page, size);
+        return store.records(
+                workspace, kind, query == null ? "" : query, status, page, size, currency);
+    }
+
+    // Keep the archived record representation unchanged.
+    record Register(PageResult<Balance> records, Map<UUID, String> applied) {}
+
+    @GetMapping("/{workspace}/register")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    Register register(
+            @PathVariable UUID workspace,
+            @RequestParam Kind kind,
+            @RequestParam(defaultValue = "") @Size(max = 256) String search,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "") @Size(max = 3) String currency,
+            @RequestParam(defaultValue = "0") @Min(0) int page) {
+        var result = records(workspace, kind, search, status, currency, page, 25);
+        return new Register(
+                result,
+                result.items().stream()
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        Balance::id, Balance::appliedMinor)));
     }
 
     @GetMapping("/{workspace}/records/{record}")
@@ -199,6 +230,11 @@ class FinanceController {
     @PostMapping("/{workspace}/allocations")
     Settlement allocate(@PathVariable UUID workspace, @RequestBody AllocationCommand command) {
         return allocations.manual(workspace, command);
+    }
+
+    @GetMapping("/{workspace}/allocations/{settlement}/reverse/preview")
+    AllocationPreview previewReversal(@PathVariable UUID workspace, @PathVariable UUID settlement) {
+        return allocations.previewReversal(workspace, settlement);
     }
 
     @PostMapping("/{workspace}/allocations/{settlement}/reverse")

@@ -128,19 +128,30 @@ class FinanceStore {
 
     PageResult<Balance> records(
             UUID id, Kind kind, String search, String state, int page, int size) {
-        boolean available = state.equals("AVAILABLE");
+        return records(id, kind, search, state, page, size, "");
+    }
+
+    PageResult<Balance> records(
+            UUID id, Kind kind, String search, String state, int page, int size, String currency) {
+        var filters = new java.util.ArrayList<Object>(List.of(id, kind.name(), search, search));
         String where =
                 """
                 WHERE workspace_id = ? AND kind = ? AND
                    (strpos(identifier, ?) > 0 OR strpos(COALESCE(customer_key, ''), ?) > 0)
                 """
-                        + (available
-                                ? " AND remaining_minor > 0"
-                                : state.isEmpty() ? "" : " AND (" + STATUS + ") = ?");
-        Object[] filters =
-                state.isEmpty() || available
-                        ? new Object[] {id, kind.name(), search, search}
-                        : new Object[] {id, kind.name(), search, search, state};
+                        + switch (state) {
+                            case "AVAILABLE" -> " AND remaining_minor > 0";
+                            case "APPLIED" -> " AND remaining_minor < total_minor";
+                            case "" -> "";
+                            default -> {
+                                filters.add(state);
+                                yield " AND (" + STATUS + ") = ?";
+                            }
+                        };
+        if (!currency.isEmpty()) {
+            where += " AND currency = ?";
+            filters.add(currency);
+        }
         return page(
                 "SELECT *, " + STATUS + " AS status FROM workspace_balance " + where,
                 "SELECT count(*) FROM workspace_balance " + where,
@@ -148,7 +159,7 @@ class FinanceStore {
                 page,
                 size,
                 FinanceStore::balance,
-                filters);
+                filters.toArray());
     }
 
     ImportBatch importBatch(UUID id, UUID batch) {

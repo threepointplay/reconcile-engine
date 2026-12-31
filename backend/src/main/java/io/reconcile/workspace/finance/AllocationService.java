@@ -77,19 +77,54 @@ class AllocationService {
         return store.settlement(id, request);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AllocationPreview previewReversal(UUID workspace, UUID original) {
+        var revision = store.workspace(workspace, false).revision();
+        var restored = new LinkedHashMap<UUID, Long>();
+        for (var line : active(workspace, original).lines()) {
+            long amount = Long.parseLong(line.amountMinor());
+            add(restored, line.paymentId(), amount);
+            add(restored, line.invoiceId(), amount);
+        }
+        var changes = new ArrayList<BalanceChange>();
+        for (var balance : store.balances(workspace, restored.keySet().toArray(UUID[]::new))) {
+            long after = Math.addExact(balance.available(), restored.get(balance.id()));
+            changes.add(
+                    new BalanceChange(
+                            balance.id(),
+                            balance.kind(),
+                            balance.sourceId(),
+                            balance.currency(),
+                            balance.remainingMinor(),
+                            Long.toString(after)));
+        }
+        return new AllocationPreview(revision, changes);
+    }
+
+    private Settlement active(UUID workspace, UUID original) {
+        Settlement target = store.settlement(workspace, original);
+        if (target.reversesId() != null || target.reversedBy() != null) {
+            throw ApiException.conflict(
+                    "ALREADY_REVERSED", "Only an active allocation group can be reversed.");
+        }
+        return target;
+    }
+
     @Transactional
     public Settlement reverse(UUID workspace, UUID original, ReversalCommand command) {
         UUID request = requestId(command.requestId());
         String actor = required(command.actor(), 120, "Actor");
         String reason = required(command.reason(), 2000, "Reason");
         String hash = digest("REVERSE", original, actor, reason);
-        store.workspace(workspace, true);
+        if (command.expectedRevision() != null) hash = digest(hash, command.expectedRevision());
+        var current = store.workspace(workspace, true);
         if (replayed(workspace, request, hash)) return store.settlement(workspace, request);
-        Settlement target = store.settlement(workspace, original);
-        if (target.reversesId() != null || target.reversedBy() != null) {
+        if (command.expectedRevision() != null
+                && current.revision() != command.expectedRevision()) {
             throw ApiException.conflict(
-                    "ALREADY_REVERSED", "Only an active allocation group can be reversed.");
+                    "STALE_PREVIEW", "Balances changed. Preview the whole reversal again.");
         }
+        Settlement target = active(workspace, original);
         store.jdbc.update(
                 """
                 INSERT INTO workspace_settlement (workspace_id, id, request_sha256, type, actor, reason, reverses_id, original_type)

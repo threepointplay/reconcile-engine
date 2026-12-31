@@ -41,6 +41,10 @@ public final class FinanceModels {
             String status,
             UUID importId,
             int sourceRecord) {
+        String appliedMinor() {
+            return Long.toString(Long.parseLong(totalMinor) - available());
+        }
+
         long available() {
             return Long.parseLong(remainingMinor);
         }
@@ -86,7 +90,12 @@ public final class FinanceModels {
         }
     }
 
-    public record ReversalCommand(UUID requestId, String actor, String reason) {}
+    public record ReversalCommand(
+            UUID requestId, String actor, String reason, Long expectedRevision) {
+        public ReversalCommand(UUID requestId, String actor, String reason) {
+            this(requestId, actor, reason, null);
+        }
+    }
 
     public record BalanceChange(
             UUID id,

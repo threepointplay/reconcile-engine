@@ -272,8 +272,25 @@ class WorkspaceIntegrationTest {
                 .andExpect(jsonPath("$[0].outstanding").value("9000"))
                 .andExpect(jsonPath("$[0].unapplied").value("5500"))
                 .andExpect(jsonPath("$[0].allocated").value("7500"));
-        var reverse = new ReversalCommand(UUID.randomUUID(), "Reviewer", "Wrong remittance");
+        var reverse =
+                new ReversalCommand(
+                        UUID.randomUUID(), "Reviewer", "Wrong remittance", revision + 1);
         var path = workspace + "/allocations/" + command.requestId() + "/reverse";
+        mvc.perform(get(path + "/preview"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balances.length()").value(4))
+                .andExpect(jsonPath("$.balances[?(@.sourceId == 'P-1')].afterMinor").value("8000"));
+        mvc.perform(
+                        post(path)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                new ReversalCommand(
+                                                        UUID.randomUUID(),
+                                                        "Reviewer",
+                                                        "Wrong remittance",
+                                                        revision))))
+                .andExpect(status().isConflict());
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(
                             post(path)
@@ -641,6 +658,36 @@ class WorkspaceIntegrationTest {
                             jsonPath("$.items[0].status")
                                     .value(page == 0 ? "PARTIAL" : "OUTSTANDING"));
         }
+    }
+
+    @Test
+    void downloadsExactSeparatedReportsAndFiltersBeforePaging() throws Exception {
+        String workspace = persistentWorkspace();
+        v4Fixtures(workspace);
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "invoice",
+                "invoice_id,customer_id,invoice_date,amount,currency\n\"=1+2,xx\",@SUM,2026-01-01,90071992547409.93,USD\n",
+                "{}");
+        var invoices =
+                mvc.perform(get(workspace + "/reports/invoices.csv"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(StandardCharsets.UTF_8);
+        assertThat(invoices).contains("\"'=1+2,xx\"", "\"'@sum\"", "90071992547409.93");
+        mvc.perform(get(workspace + "/register?kind=invoice&currency=USD"))
+                .andExpect(jsonPath("$.records.total").value(2));
+        for (String report : List.of("payments", "allocations", "work", "summary")) {
+            mvc.perform(get(workspace + "/reports/" + report + ".csv"))
+                    .andExpect(status().isOk())
+                    .andExpect(
+                            org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                                    .header()
+                                    .string("Cache-Control", "no-store"));
+        }
+        assertThat(work(workspace).path("revision").asLong()).isEqualTo(3);
     }
 
     private void v4Fixtures(String workspace) throws Exception {
