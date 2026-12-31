@@ -1,54 +1,42 @@
-# Reconcile Engine
+# <img src="frontend/src/clerklet.svg" width="38" alt=""> Clerklet
 
-Reconcile Engine matches invoice and payment exports across repeated imports. A payment may cover part of an invoice, several invoices or one of multiple plausible invoices. The workspace tracks what's outstanding and unapplied by currency, and gives operators the original CSV evidence to review exceptions.
+**Reconciliation made simple.** Free, private invoice and payment reconciliation.
 
-PostgreSQL transactions protect allocations across imports, concurrent reviewers and reversals. Bounded deterministic matching can post eligible explicit references and presents ambiguous cases for review. An optional advisory can rank existing proposals for an operator.
+Import CSVs from your invoicing tool and your bank. Check which payments went to which invoices, see what’s still owed and download the results. Ordinary reconciliation stays local. No account, remote fonts or analytics.
 
-![Sample workspace showing CAD and USD control totals, reconciliation settings and run history](docs/screenshots/v4.1-workspace.png)
+![Clerklet showing separate payment progress and outstanding invoices for CAD and USD](docs/phase-3-4/sample.png)
 
-[Watch the 103-second workflow demonstration](docs/v4.1-demo.mp4) · [See the verification results](docs/v4.1-verification.md)
+[Getting started](docs/clerklet.md) · [Screens and verification](docs/phase-3-4/README.md) · [Deployment, backups and recovery](docs/v4-deployment.md)
 
-The demonstration starts with the Windows launcher and follows synthetic transactions in the containerized workspace.
+## Launch Clerklet
 
-## Install on Windows
-
-1. Install and start Docker Desktop in Linux containers mode.
-2. Download `reconcile-engine-v4.1.1-windows-x64.zip` and its `.sha256` file from GitHub Releases, then extract the entire ZIP. The ZIP also includes checksums for the extracted files.
-3. Double-click `ReconcileEngine.exe` and select **Start Application**. The first start downloads the versioned images. Your browser opens when the workspace is ready.
-4. Select **Open sample workspace**. The sample includes split payments, overpayments, repeated imports, ambiguous matches and a reversal.
-
-Use **Stop Application** to stop the services and keep your database. The launcher is unsigned. The release includes two batch files as fallback launch and stop options. [GitHub Releases](https://github.com/threepointplay/reconcile-engine/releases) · [Deployment and backup guide](docs/v4-deployment.md)
-
-### Configure AI advisory
-
-Advisory starts **Disabled**. Open **AI Settings** in the Windows launcher, select **Live** and **Groq**, then enter your API key in the masked field. Select **Test Connection** to send a synthetic structured request to `openai/gpt-oss-120b`. Save to apply the settings. The launcher updates the processor if it is running. For a stopped workspace, the settings apply on the next start.
-
-Use **Offline mock** to try the advisory without a provider, or select **Custom** to configure a compatible Chat Completions endpoint and model. The connection test runs from Windows. A custom endpoint used by the application must also be reachable from the processor container. Use **Disabled** to turn off V4 advisory. Live advisory sends candidate features to the selected provider. The launcher stores credentials in the local `.env` beside the executable. Keep that file private. [Advisory data and limits](docs/v4-advisory.md)
-
-The v4.1.1 Windows bundle uses the published v4.1.0 backend and frontend images with an updated processor image that identifies itself to Groq.
-
-### Run from source
-
-With Docker running, start the source build and open the loopback workspace.
+This is a source build. With Docker Desktop running in Linux containers mode, open a terminal in this folder and run
 
 ```sh
 docker compose up --build --wait
 ```
 
-[Open Reconcile Engine](http://127.0.0.1:8080)
+Open [Clerklet](http://127.0.0.1:8080). The initial build needs internet access. Use **Open sample workspace** to explore synthetic transactions. Stop with `docker compose down` and keep the database volume. Back up existing data before upgrades.
+
+The Windows **Docker launcher** in this checkout builds as `Clerklet.exe`. It still requires Docker. No new public package or standalone runtime has been released. [Earlier downloads](https://github.com/threepointplay/reconcile-engine/releases) use the old name and interface. [Earlier demonstration](docs/v4.1-demo.mp4)
 
 ## Reconciliation workflow
 
-1. Create a workspace and import invoices and payments. Preview each CSV, choose column mappings where needed and use the same source namespace for related exports.
-2. Run reconciliation. The engine can post eligible explicit references. Open **Exceptions** for current balances and suggestions. Use **View** to inspect a past run.
-3. Preview and confirm a proposal with a recorded reason, or build a manual allocation group. Review invoice and payment balances separately.
-4. Inspect or reverse allocations from **Audit**. Use **Export current work** in Exceptions for a dated snapshot. **Export workspace** includes balances and history. A run report preserves the original evidence.
+1. Name a workspace. In **Import**, drop one or both CSVs, check the headings and save the ready files. Use original totals and the same source for repeat imports.
+2. Check the automatic reference setting. **Match payments** can apply eligible references immediately. Uncheck the option for review only.
+3. In **Review**, compare suggestions or enter your own split. Preview the effect and supply your name and reason before confirming. The receipt shows the remaining balances.
+4. Follow the totals to **Balances**. **History** keeps original evidence, decisions and whole-group reversals. Use **Export** for current CSV reports. A report cannot restore a database.
 
-**On the source branch**, current work refreshes after posting and reversal. If balances change during review, check the updated records and preview again. Dismissing a saved case leaves financial balances and source issues visible. [Current work, examples and verification](docs/phase-2/README.md)
+[Financial rules](docs/v4-financial-model.md) · [Current work](docs/phase-2/current-work.md) · [Clerklet changes](docs/phase-3-4/design.md)
 
-The workspace supports one-to-one, many-to-one, one-to-many and many-to-many allocations, with partial invoices and residual payments. Imported invoice amounts represent original totals. Exact reimports are deduplicated and a source conflict rejects the batch. [Financial rules and transactions](docs/v4-financial-model.md)
+<details>
+<summary>Optional advisory settings</summary>
 
-![V4 exception investigation comparing two candidate invoices and showing a simulated abstention](docs/screenshots/v4-exception.png)
+Advisory starts **Disabled**. Open **AI Settings** in the Windows launcher, select **Live** and **Groq**, then enter your API key in the masked field. Select **Test Connection** to send a synthetic structured request to `openai/gpt-oss-120b`. Save to apply the settings. The launcher updates the processor if it is running. For a stopped workspace, the settings apply on the next start.
+
+Use **Offline mock** to try the advisory without a provider, or select **Custom** to configure a compatible Chat Completions endpoint and model. The connection test runs from Windows. A custom endpoint used by the application must also be reachable from the processor container. Use **Disabled** to turn off V4 advisory. Live advisory sends candidate features to the selected provider. The launcher stores credentials in the local `.env` beside the executable. Keep that file private. [Advisory data and limits](docs/v4-advisory.md)
+
+</details>
 
 ## System architecture
 
@@ -73,7 +61,7 @@ flowchart LR
 - **Bounded matching.** The matcher prioritizes explicit references and groups other candidates by source, customer and currency. Small subset searches abstain when limits or ambiguity warrant review. [Matching strategy](docs/v4-matching.md) · [Matcher tests](backend/src/test/java/io/reconcile/workspace/finance/WorkspaceMatcherTest.java)
 - **Optional advisory.** The provider sees case-local aliases and validated proposal features. The operator reviews the source evidence and authorizes posting. The offline mock is visibly labelled. [Advisory and evaluation](docs/v4-advisory.md) · [Browser tests](frontend/e2e/persistent-workspace.spec.ts)
 
-V3 runs, reports and audit records remain accessible under **V3 overview** and **Run history**. Flyway adds V4 workspaces beside the existing run data. The standalone DuckDB CLI remains available. [V3 engine and CLI](docs/reconciliation-engine.md) · [Deployment and migration](docs/v4-deployment.md)
+V3 runs, reports and audit records remain accessible through **History → Earlier runs (V3)** or **Help**. Flyway adds V4 workspaces beside the existing run data. The standalone DuckDB CLI remains available. [V3 engine and CLI](docs/reconciliation-engine.md) · [Deployment and migration](docs/v4-deployment.md)
 
 ### Standalone CLI
 
@@ -86,7 +74,7 @@ reconcile run --invoices examples/invoices.csv --payments examples/payments.csv 
 
 Open `reports/demo/report.html` or inspect the CSV tables in the same directory. [CLI setup](docs/v3-development.md)
 
-## Measured results
+## Historical V4.1 measurements
 
 Local Windows measurements against Java 21 and PostgreSQL 17.9. Each row is the median of three API runs after a warm-up. Import time includes CSV parsing and database writes. Reconciliation includes matching, posting and a run snapshot. [Methodology](docs/v4-matching.md) · [Benchmark script](scripts/benchmark_workspace.py)
 
@@ -113,4 +101,4 @@ Verification passed 107 Python tests in each dependency environment, 43 Java tes
 
 ## Limits
 
-Reconcile Engine is a loopback application for trusted operators. Supported imports are mapped CAD and USD CSVs with stable source IDs. Matching uses bounded search, and corrections to source identities or original amounts are handled at the source. Reversals apply to whole allocation groups. [Financial boundaries](docs/v4-financial-model.md) · [Operational limits](docs/v4-deployment.md)
+Clerklet is a loopback application for trusted operators. Supported imports are mapped CAD and USD CSVs with stable source IDs. Matching uses bounded search, and corrections to source identities or original amounts are handled at the source. Reversals apply to whole allocation groups. [Financial boundaries](docs/v4-financial-model.md) · [Operational limits](docs/v4-deployment.md)
