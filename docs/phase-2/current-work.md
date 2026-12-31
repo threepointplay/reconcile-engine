@@ -1,6 +1,6 @@
 # Current work and financial progress
 
-## Semantics agreed for implementation
+## Condition definitions and lifecycle
 
 The source of truth at read time is the PostgreSQL balance view over active allocation lines. Read the workspace, controls, records, latest run, decisions and imports in one read-only repeatable-read transaction. Never call a posting command to refresh. A run remains a record of the search and any automatic postings it made. Its report continues to show original evidence. Review history records only explicit operator decisions.
 
@@ -34,3 +34,29 @@ For each currency, payment total = allocated + unapplied and invoice total = all
 | F5, F6, closed records and 26+ matches | Positive filter before pagination, stable selected lines, closed history without allocation |
 | F7, two editors and interrupted responses | Old preview cannot post, reload balances, retain safe draft and evidence, identical request replay posts once |
 | Multiple currencies, restart and exports | Independent exact equations, no lost history or projection rebuild, stable historical bytes, current download agrees with current work |
+
+## V4 API contract
+
+All paths below are relative to `/api/v4/workspaces/{workspace}`. The existing OpenAPI endpoint and request formats remain available.
+
+| Request | Result |
+|---|---|
+| `GET /current-work` | One uncached version 1 JSON snapshot. `?download=true` returns the same representation as an attachment evaluated at download time. |
+| `GET /records?kind=invoice&status=AVAILABLE&search=green&page=0&size=25` | Existing page contract. `AVAILABLE` filters positive remaining amounts in SQL before the count, ordering and offset. Works for either kind and includes partials. |
+| `POST /allocations/balances` | Read-only lookup of up to 400 selected record UUIDs in a JSON array. Returns workspace balances including zeroes. Join by ID, independent of order and search page. |
+| `POST /allocations` | Optional `sourceExceptionId` must reference this workspace and share a record with the submitted lines. The immutable settlement response includes that field. It participates in replay identity when present. Requests without it keep their earlier fingerprint. |
+| `POST /runs` | A fresh request with no imported records fails with `EMPTY_WORKSPACE`. An exact retry retains the original result. |
+| `GET /runs/{run}/exceptions` and `GET /runs/{run}/report` | The first shows saved evidence with recorded review states. The second retains the original report, including its initial open cases and automatic lines. |
+
+### Reading a snapshot
+
+- `workspaceId`, `asOf` (PostgreSQL transaction start), `version`, `revision`, `imports`, `reviews`, `latestRunId`, `endingRevision` and `windowDays` identify the basis. Counts include all recorded batches and decisions, respectively. Run ID and ending revision are null before the first run. Treat every response as a fresh read. Concurrent commits can change a later download.
+- `runCoverage` is `NO_RUN`, `STALE`, `LIMITED` or `CURRENT`. Changed revision takes precedence over historical limits. `assessment` describes the live search independently as `EMPTY` (no accepted records), `LIMITED` or `ASSESSED` within matcher bounds. An empty ledger can have rejected batches. A current run can have outstanding balances.
+- Each `progress[]` entry contains the existing exact `control` object, payment and invoice status count maps (`payments`, `invoices`, absent status means zero), and `counts` for that currency. Global and currency `counts` have `total = actionable + blocked + unassessed` and a `categories` frequency map. The three buckets are disjoint. Rejected batches appear only globally. The amount of unapplied cash comes from the control even when the payment's condition is blocked.
+- `conditions[]` contains one entry per group, reference issue or rejected batch. `status` is `ACTIONABLE`, `BLOCKED` or `UNASSESSED`. `related` holds the live balance records. Their own currencies and statuses are authoritative. `id` is a navigation key derived from the first related record or rejected batch. Group membership can change. Never use it as a review or settlement ID.
+- `sourceExceptionId` and `runId` associate a group with unambiguous latest-run evidence when available. Only `reviewState=OPEN` with an undecided proposal carrying a saved ID supports a proposal action. Matching requires the same category, related records and ordered allocation alternatives. Fresh suggestions have null proposal IDs. `CURRENT` means no direct saved-case review here. Final dispositions remain in run history. Use a separate manual preview for fresh suggestions.
+- Stale preview, insufficient capacity or an intervening decision invalidates the displayed preview. Refresh the snapshot or selected records and submit a new preview before confirmation. For an uncertain transport outcome, an unchanged retry retains the request ID. A changed command must use a new ID.
+
+### Implementation boundaries
+
+[CurrentWork](../../backend/src/main/java/io/reconcile/workspace/finance/CurrentWork.java) reads the existing views, active lines and append-only evidence in one transaction. [WorkspaceMatcher](../../backend/src/main/java/io/reconcile/workspace/finance/WorkspaceMatcher.java) shares candidate generation between read and run paths. No refresh calls the run service's posting command, stores a projection, sends data to advisory services or appends a decision. The manual origin is stored with the settlement in the existing financial transaction. The Angular queue pages the returned condition list and fetches a fresh snapshot on refresh and after decisions. [Verification and acceptance](README.md) cover the resulting workflows.
