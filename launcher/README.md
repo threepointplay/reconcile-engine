@@ -1,4 +1,3 @@
-
 # Windows launcher
 
 Clerklet.exe is a WinForms utility for the existing Compose workspace.

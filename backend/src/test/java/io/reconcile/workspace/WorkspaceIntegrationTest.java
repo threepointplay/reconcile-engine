@@ -487,6 +487,7 @@ class WorkspaceIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REQUEST_CONFLICT"));
         var remaining = work(workspace);
+        assertThat(remaining.path("newRecordsSinceRun").asBoolean(true)).isFalse();
         assertThat(remaining.at("/conditions/0/related/0/remainingMinor").asText())
                 .isEqualTo("1000");
         assertThat(remaining.at("/conditions/0/proposals/0/lines/0/amountMinor").asText())
@@ -688,6 +689,10 @@ class WorkspaceIntegrationTest {
                                     .string("Cache-Control", "no-store"));
         }
         assertThat(work(workspace).path("revision").asLong()).isEqualTo(3);
+        assertThat(work(workspace).path("newRecordsSinceRun").asBoolean()).isTrue();
+        mvc.perform(get("/api/v4/workspaces/recent"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].lastActivity").exists());
     }
 
     private void v4Fixtures(String workspace) throws Exception {

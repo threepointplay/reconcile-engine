@@ -33,7 +33,12 @@ class CurrentWork {
             String assessment,
             List<Progress> progress,
             Counts counts,
-            List<Item> conditions) {}
+            List<Item> conditions,
+            boolean newRecordsSinceRun,
+            Boolean latestAutoReferences,
+            List<AutomaticAmount> latestAutomaticAmounts) {}
+
+    record AutomaticAmount(String currency, String amountMinor) {}
 
     record Progress(
             Control control,
@@ -130,7 +135,32 @@ class CurrentWork {
                         : limited || counts.unassessed() > 0 ? "LIMITED" : "ASSESSED",
                 progress,
                 counts,
-                items);
+                items,
+                run == null
+                        ? !records.isEmpty()
+                        : store.jdbc.queryForObject(
+                                """
+SELECT EXISTS (SELECT 1 FROM workspace_import
+WHERE workspace_id=? AND created_at>? AND (result->>'accepted')::integer>0)
+""",
+                                Boolean.class,
+                                id,
+                                java.sql.Timestamp.from(run.createdAt())),
+                run == null ? null : run.autoReferences(),
+                run == null
+                        ? List.of()
+                        : store.jdbc.query(
+                                """
+SELECT a.currency, sum(a.amount_minor) AS amount
+FROM workspace_match_settlement m
+JOIN workspace_allocation a ON a.workspace_id=m.workspace_id AND a.settlement_id=m.settlement_id
+WHERE m.workspace_id=? AND m.run_id=? GROUP BY a.currency ORDER BY a.currency
+""",
+                                (row, index) ->
+                                        new AutomaticAmount(
+                                                row.getString("currency"), row.getString("amount")),
+                                id,
+                                run.id()));
     }
 
     private static String coverage(MatchRun run, long revision, Collection<ExceptionCase> cases) {

@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class DemoWorkspace {
-    private static final UUID ID = UUID.fromString("1683c444-f29a-4610-9387-f245b82fee04");
+    static final UUID ID = UUID.fromString("1683c444-f29a-4610-9387-f245b82fee04");
     private static final String NAME = "Sample workspace";
     private static final String INVOICES =
             """

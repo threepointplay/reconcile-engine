@@ -1,4 +1,3 @@
-
 @echo off
 setlocal DisableDelayedExpansion
 if not exist "compose.yaml" (

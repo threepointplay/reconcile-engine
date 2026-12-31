@@ -65,6 +65,42 @@ class FinanceController {
                 FinanceStore::workspace);
     }
 
+    record RecentWorkspace(
+            UUID id,
+            String name,
+            long revision,
+            java.time.Instant createdAt,
+            java.time.Instant lastActivity,
+            boolean sample) {}
+
+    @GetMapping("/recent")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<RecentWorkspace> recent(@RequestParam(defaultValue = "0") @Min(0) int page) {
+        return store.page(
+                """
+SELECT w.*, greatest(w.created_at,
+(SELECT max(created_at) FROM workspace_import WHERE workspace_id=w.id),
+(SELECT max(created_at) FROM workspace_match_run WHERE workspace_id=w.id),
+(SELECT max(created_at) FROM workspace_settlement WHERE workspace_id=w.id),
+(SELECT max(created_at) FROM workspace_review WHERE workspace_id=w.id)) AS last_activity
+FROM reconciliation_workspace w
+""",
+                "SELECT count(*) FROM reconciliation_workspace",
+                "last_activity DESC, id",
+                page,
+                25,
+                (row, index) -> {
+                    var w = FinanceStore.workspace(row, index);
+                    return new RecentWorkspace(
+                            w.id(),
+                            w.name(),
+                            w.revision(),
+                            w.createdAt(),
+                            row.getTimestamp("last_activity").toInstant(),
+                            DemoWorkspace.ID.equals(w.id()));
+                });
+    }
+
     @PostMapping
     @Transactional
     Workspace create(@RequestBody CreateWorkspace command) {
