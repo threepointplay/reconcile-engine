@@ -1,4 +1,4 @@
-﻿import { Component, input, output, Pipe, PipeTransform } from '@angular/core';
+import { Component, input, output, Pipe, PipeTransform } from '@angular/core';
 
 export const jobStatuses = ['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED'] as const;
 
@@ -51,7 +51,7 @@ export class Status {
 @Component({
   selector: 'app-pagination',
   template: `
-    @if (total() > 0) {
+    @if (total() > size()) {
       <div class="pagination" [attr.aria-label]="label()" role="group">
         <span>{{ page() * size() + 1 }}–{{ end() }} of {{ total() }}</span>
         <button

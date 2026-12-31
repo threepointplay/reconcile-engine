@@ -4,13 +4,13 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Workspaces | Reconcile Engine',
+    title: 'Workspaces | Clerklet',
     loadComponent: () =>
       import('./finance/workspace-directory').then((module) => module.WorkspaceDirectory),
   },
   {
     path: 'workspaces/:workspaceId',
-    title: 'Reconciliation workspace | Reconcile Engine',
+    title: 'Reconciliation workspace | Clerklet',
     loadComponent: () =>
       import('./finance/persistent-workspace').then((module) => module.PersistentWorkspace),
     children: [
@@ -19,6 +19,10 @@ export const routes: Routes = [
         pathMatch: 'full',
         loadComponent: () =>
           import('./finance/persistent-workspace').then((module) => module.FinanceOverview),
+      },
+      {
+        path: 'export',
+        loadComponent: () => import('./finance/persistent-workspace').then((m) => m.Reports),
       },
       {
         path: 'imports',
@@ -54,23 +58,23 @@ export const routes: Routes = [
   },
   {
     path: 'legacy',
-    title: 'V3 overview | Reconcile Engine',
+    title: 'V3 overview | Clerklet',
     loadComponent: () => import('./runs/overview').then((module) => module.Overview),
   },
   {
     path: 'import',
-    title: 'Import files | Reconcile Engine',
+    title: 'Import files | Clerklet',
     loadComponent: () => import('./runs/import-run').then((module) => module.ImportRun),
   },
   {
     path: 'runs',
     pathMatch: 'full',
-    title: 'Run history | Reconcile Engine',
+    title: 'Run history | Clerklet',
     loadComponent: () => import('./runs/history').then((module) => module.History),
   },
   {
     path: 'runs/:runId',
-    title: 'Run workspace | Reconcile Engine',
+    title: 'Run workspace | Clerklet',
     loadComponent: () => import('./runs/run-workspace').then((module) => module.RunWorkspace),
     children: [
       {

@@ -12,6 +12,10 @@ export interface Workspace {
   createdAt: string;
 }
 
+export interface RecentWorkspace extends Workspace {
+  lastActivity: string;
+  sample: boolean;
+}
 export interface Control {
   currency: string;
   invoiceTotal: string;
@@ -98,6 +102,7 @@ export interface MatchRun {
   id: string;
   createdAt: string;
   windowDays: number;
+  autoReferences: boolean;
   snapshot: {
     evaluatedRecords: number;
     automaticGroups: number;
@@ -143,6 +148,9 @@ export interface CurrentWork {
   reviews: number;
   latestRunId: string | null;
   endingRevision: number | null;
+  newRecordsSinceRun: boolean;
+  latestAutoReferences: boolean | null;
+  latestAutomaticAmounts: { currency: string; amountMinor: string }[];
   runCoverage: 'NO_RUN' | 'STALE' | 'LIMITED' | 'CURRENT';
   assessment: 'EMPTY' | 'LIMITED' | 'ASSESSED';
   windowDays: number;
@@ -169,8 +177,26 @@ export function balanceConflict(error: unknown): boolean {
 // One navigation within the workspace. Keep operator input and receipts out of URLs and storage.
 @Injectable({ providedIn: 'root' })
 export class AllocationContext {
+  operator = '';
+  queue?: {
+    workspace: string;
+    selected: string;
+    search: string;
+    state: string;
+    page: number;
+    scroll: number;
+  };
+  readonly mappings = new Map<string, Record<string, string>>();
+  editor?: {
+    caseId: string;
+    basis: string;
+    actor: string;
+    reason: string;
+    lines: { payment: string; invoice: string; amount: string }[];
+    records: Balance[];
+  };
   draft?: { workspace: string; caseId: string; actor: string; reason: string };
-  receipt?: { workspace: string; settlement: Settlement; balances: BalancePreview };
+  receipt?: { workspace: string; settlement: Pick<Settlement, 'lines'>; balances: BalancePreview };
 }
 
 export type ReviewAction = 'CONFIRM' | 'REJECT' | 'DISMISS';
@@ -233,7 +259,9 @@ export class FinanceApi {
   }
 
   workspaces(page = 0) {
-    return firstValueFrom(this.http.get<Page<Workspace>>(this.base, { params: { page } }));
+    return firstValueFrom(
+      this.http.get<Page<RecentWorkspace>>(this.base + '/recent', { params: { page } }),
+    );
   }
 
   create(requestId: string, name: string) {
@@ -256,6 +284,14 @@ export class FinanceApi {
     return firstValueFrom(this.http.get<Control[]>(`${this.url(id)}/controls`));
   }
 
+  register(id: string, kind: Kind, search: string, status: string, currency: string, page: number) {
+    return firstValueFrom(
+      this.http.get<{ records: Page<Balance>; applied: Record<string, string> }>(
+        this.url(id) + '/register',
+        { params: { kind, search, status, currency, page } },
+      ),
+    );
+  }
   records(id: string, kind: Kind, search = '', status = '', page = 0) {
     return firstValueFrom(
       this.http.get<Page<Balance>>(`${this.url(id)}/records`, {
@@ -338,10 +374,23 @@ export class FinanceApi {
     );
   }
 
-  reverse(id: string, operation: string, requestId: string, actor: string, reason: string) {
+  reversalPreview(id: string, operation: string) {
+    return firstValueFrom(
+      this.http.get<BalancePreview>(this.url(id) + '/allocations/' + operation + '/reverse/preview'),
+    );
+  }
+  reverse(
+    id: string,
+    operation: string,
+    requestId: string,
+    actor: string,
+    reason: string,
+    expectedRevision: number,
+  ) {
     return firstValueFrom(
       this.http.post<Settlement>(`${this.url(id)}/allocations/${operation}/reverse`, {
         requestId,
+        expectedRevision,
         actor,
         reason,
       }),

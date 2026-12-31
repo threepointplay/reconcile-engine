@@ -1,304 +1,336 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { Kind, messageFor } from '../shared/api';
+import { AllocationContext, FinanceApi, ImportPreview, RequestKey, workspaceId } from './finance-api';
+import { Guidance } from './persistent-workspace';
 
-import { Kind, messageFor, Page } from '../shared/api';
-import { Pagination } from '../shared/presentation';
-import { FinanceApi, ImportBatch, ImportPreview, RequestKey, workspaceId } from './finance-api';
+class FileSlot {
+  constructor(readonly kind: Kind) {}
+  readonly request = new RequestKey();
+  file?: File;
+  mapping: Record<string, string> = {};
+  preview?: ImportPreview;
+  recorded = false;
+  checking = false;
+  expanded = false;
+  saved = '';
+  error = '';
+  version = 0;
+  get fields() {
+    const invoice = this.kind === 'invoice';
+    return [
+      { key: this.kind + '_id', label: invoice ? 'Invoice number' : 'Payment ID' },
+      { key: this.kind + '_date', label: 'Date' },
+      { key: 'amount', label: 'Amount' },
+      { key: 'currency', label: 'Currency' },
+      { key: 'customer_id', label: 'Customer', optional: !invoice },
+      ...(invoice ? [] : [{ key: 'invoice_reference', label: 'Invoice reference', optional: true }]),
+    ];
+  }
+  get needsMapping() {
+    return this.preview?.issues.some((i) => i.code === 'INVALID_MAPPING');
+  }
+  get ready() {
+    return !!this.preview?.valid && !this.checking;
+  }
+}
 
 @Component({
-  imports: [DatePipe, FormsModule, Pagination],
+  imports: [FormsModule, RouterLink, Guidance],
   template: `
-    <section class="panel" aria-labelledby="csv-heading">
-      <div class="panel-header"><h2 id="csv-heading">Import CSV</h2></div>
-      <form class="inset form-stack" (ngSubmit)="preview()">
-        <div class="field-grid">
-          <label class="field"
-            >Record type
-            <select name="kind" [ngModel]="kind()" (ngModelChange)="setKind($event)">
-              <option value="invoice">Invoices</option>
-              <option value="payment">Payments</option>
-            </select>
-          </label>
-          <label class="field"
-            >Source namespace
-            <input
-              name="namespace"
-              maxlength="80"
-              required
-              [ngModel]="namespace"
-              (ngModelChange)="namespace = $event; verified.set(false)"
-            />
-          </label>
-        </div>
-        <p class="hint">
-          Use the same namespace for exports from one source. Invoice amounts must be the original
-          totals.
+    <div class="section-heading">
+      <div>
+        <h2>Bring in your records</h2>
+        <p>
+          Choose one or both CSV files. Each file saves separately. Use original totals, even for partly
+          paid invoices. Clerklet subtracts payments for you.
         </p>
-        <label class="file-field"
-          >CSV file
-          <input type="file" accept=".csv,text/csv" (change)="choose($event)" />
-        </label>
-        @if (result(); as data) {
-          <fieldset class="finance-fieldset">
-            <legend>Column mapping</legend>
-            <div class="field-grid">
-              @for (field of fields(); track field.key) {
-                <label class="field">
-                  <span [id]="'mapping-' + field.key">{{ field.label }}</span>
+      </div>
+      <a routerLink="../audit" fragment="imports">Import history</a>
+    </div>
+    <div class="source-line">
+      <label class="field"
+        >Source<input
+          maxlength="80"
+          [disabled]="saving()"
+          [ngModel]="source"
+          (ngModelChange)="changeSource($event)"
+          (blur)="recheck()"
+      /></label>
+      <p class="hint">
+        Keep the same source and unique numbers for repeat imports. Changing the source can create
+        duplicates.<br />Use YYYY-MM-DD dates, positive amounts with up to two decimals and CAD or USD.
+      </p>
+    </div>
+    <div class="detail-grid" [class.imported]="finished()">
+      @for (slot of slots; track slot.kind) {
+        <section class="panel inset form-stack" [attr.aria-label]="slot.kind + ' import'">
+          <h3>{{ slot.kind === 'invoice' ? 'Invoices' : 'Payments' }}</h3>
+          <label class="drop" (dragover)="$event.preventDefault()" (drop)="drop(slot, $event)">
+            <input
+              class="sr-only"
+              type="file"
+              accept=".csv,text/csv"
+              [attr.aria-label]="slot.kind === 'invoice' ? 'Invoice file' : 'Payment file'"
+              [disabled]="saving()"
+              (change)="choose(slot, picker.files); picker.value = ''"
+              #picker
+            />
+            <strong>{{ slot.file?.name || 'Choose a CSV file' }}</strong>
+            <span>{{ slot.file ? 'Click or drop to replace' : 'or drop it here · up to 2 MiB' }}</span>
+          </label>
+          @if (slot.file) {
+            <button class="link" [disabled]="saving()" (click)="choose(slot, null)">Remove file</button>
+          }
+          @if (slot.checking) {
+            <p role="status">Checking your file…</p>
+          }
+          @if (slot.preview; as data) {
+            @if (slot.needsMapping) {
+              <p role="status">
+                Let’s line up the headings. Choose a different column for each required field.
+              </p>
+            } @else if (!slot.checking) {
+              <p role="status">
+                {{ data.records }} {{ data.records === 1 ? 'record' : 'records' }} ·
+                {{ data.accepted }} new · {{ data.duplicates }}
+                {{ data.duplicates === 1 ? 'duplicate' : 'duplicates' }}
+              </p>
+            }
+            <details [open]="slot.expanded">
+              <summary>Check columns and examples</summary>
+              <p class="hint">
+                Required unless marked optional. Check any skipped fields before importing.
+              </p>
+              @for (field of slot.fields; track field.key) {
+                <label class="map-line"
+                  ><span>{{ field.label }}{{ field.optional ? ' (optional)' : '' }}</span>
                   <select
-                    [name]="field.key"
-                    [attr.aria-labelledby]="'mapping-' + field.key"
-                    [ngModel]="mapping[field.key] || ''"
-                    (ngModelChange)="setMapping(field.key, $event)"
+                    [disabled]="saving()"
+                    [attr.aria-label]="field.label"
+                    [ngModel]="slot.mapping[field.key] || ''"
+                    (ngModelChange)="map(slot, field.key, $event)"
                   >
-                    <option value="">{{ field.optional ? 'Skip column' : 'Choose a column' }}</option>
+                    <option value="">{{ field.optional ? 'Skip column' : 'Choose column' }}</option>
                     @for (header of data.headers; track header) {
                       <option [value]="header">{{ header }}</option>
                     }
                   </select>
+                  <small aria-hidden="true">{{
+                    data.sample[0]?.[slot.mapping[field.key]] || '—'
+                  }}</small>
                 </label>
               }
-            </div>
-          </fieldset>
-          <details>
-            <summary>Source preview</summary>
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    @for (header of data.headers; track header) {
-                      <th scope="col">{{ header }}</th>
-                    }
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (row of data.sample; track $index) {
-                    <tr>
-                      @for (header of data.headers; track header) {
-                        <td>{{ row[header] }}</td>
-                      }
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </details>
-          @if (verified()) {
-            <p role="status">
-              {{ data.records }} records · {{ data.accepted }} new · {{ data.duplicates }} duplicates
-            </p>
-            @if (data.issues.length) {
-              <div class="notice danger" role="alert">
-                <ul>
-                  @for (issue of data.issues; track $index) {
-                    <li>Record {{ issue.record }}. {{ issue.message }}</li>
-                  }
-                </ul>
+            </details>
+            @if (!slot.checking && !slot.needsMapping && !data.valid) {
+              <div role="alert" class="notice danger">
+                <strong>This file needs a correction. No rows will be imported.</strong>
+                @for (issue of data.issues.slice(0, 5); track $index) {
+                  <p>Row {{ issue.record }} · {{ issue.message }}</p>
+                }
+                @if (data.issues.length > 5) {
+                  <p>And {{ data.issues.length - 5 }} more issues.</p>
+                }
               </div>
+              @if (!slot.recorded) {
+                <details>
+                  <summary>Keep a copy of this rejected file</summary>
+                  <p>
+                    This adds the file to History and keeps the issue visible in Review, even after a
+                    corrected import.
+                  </p>
+                  <button class="button" [disabled]="saving()" (click)="save([slot], true)">
+                    Record rejected batch
+                  </button>
+                </details>
+              }
             }
           }
-        }
-        <div class="finance-actions">
-          <button type="submit" class="button" [disabled]="busy() || !file || !namespace.trim()">
-            Validate preview
-          </button>
-          @if (verified()) {
-            <button class="button primary" type="button" [disabled]="busy()" (click)="commit()">
-              {{ result()?.valid ? 'Import batch' : 'Record rejected batch' }}
-            </button>
+          @if (slot.error) {
+            <p class="notice danger" role="alert">{{ slot.error }}</p>
+            @if (!slot.preview && slot.file) {
+              <button class="button" (click)="check(slot)">Check again</button>
+            }
           }
-          @if (busy()) {
-            <span role="status">Processing CSV…</span>
+          @if (slot.saved) {
+            <p class="notice success" role="status">{{ slot.saved }}</p>
           }
-        </div>
-        @if (error()) {
-          <p class="notice danger" role="alert">{{ error() }}</p>
-        }
-        @if (saved()) {
-          <p class="notice success" role="status">{{ saved() }}</p>
-        }
-      </form>
-    </section>
-    <section class="panel" aria-labelledby="batch-heading">
-      <div class="panel-header"><h2 id="batch-heading">Import history</h2></div>
-      @if (batches(); as data) {
-        @if (data.items.length) {
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Source</th>
-                  <th scope="col">Namespace</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Imported</th>
-                  <th scope="col">Duplicate</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Received</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (batch of data.items; track batch.id) {
-                  <tr>
-                    <td>
-                      <a [href]="api.url(id) + '/imports/' + batch.id + '/source'" download>{{
-                        batch.filename
-                      }}</a>
-                    </td>
-                    <td>{{ batch.sourceNamespace }}</td>
-                    <td>{{ batch.kind }}</td>
-                    <td>{{ batch.result.accepted }}</td>
-                    <td>{{ batch.result.duplicates }}</td>
-                    <td>
-                      @if (batch.result.valid) {
-                        Accepted
-                      } @else {
-                        <details>
-                          <summary>Rejected</summary>
-                          @for (issue of batch.result.issues; track $index) {
-                            <p class="hint">Record {{ issue.record }}. {{ issue.message }}</p>
-                          }
-                        </details>
-                      }
-                    </td>
-                    <td>{{ batch.createdAt | date: 'medium' }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-          <app-pagination
-            [page]="data.page"
-            [size]="data.size"
-            [total]="data.total"
-            (pageChange)="history($event)"
-          />
-        } @else {
-          <p class="inset hint">No import batches yet.</p>
-        }
-      } @else {
-        <p class="inset hint" role="status">Loading imports…</p>
+        </section>
       }
-    </section>
+    </div>
+    @if (saving()) {
+      <p role="status">Importing records…</p>
+    } @else if (selected()) {
+      <div class="finance-actions">
+        <button
+          class="button primary"
+          [disabled]="!ready().length || checking()"
+          (click)="save(ready())"
+        >
+          {{
+            ready().length === 2
+              ? 'Import both files'
+              : ready().length
+                ? 'Import ' + ready()[0].kind + 's'
+                : 'Import records'
+          }}
+        </button>
+        @if (!source.trim()) {
+          <span>Enter a source for these records.</span>
+        }
+        @if (ready().length === 1 && slots.every(hasFile) && !checking()) {
+          <span>Only the ready file will be imported.</span>
+        }
+      </div>
+    }
+    @if (finished()) {
+      <app-guidance [importing]="true" />
+    }
   `,
 })
 export class FinanceImport {
-  protected readonly api = inject(FinanceApi);
-  private readonly key = new RequestKey();
-  readonly id = workspaceId();
-  readonly kind = signal<Kind>('invoice');
-  readonly result = signal<ImportPreview | null>(null);
-  readonly batches = signal<Page<ImportBatch> | null>(null);
-  readonly verified = signal(false);
-  readonly busy = signal(false);
-  readonly error = signal('');
-  readonly saved = signal('');
-  readonly fields = computed(() => {
-    const invoice = this.kind() === 'invoice';
-    return [
-      { key: `${this.kind()}_id`, label: 'Stable source ID' },
-      { key: `${this.kind()}_date`, label: 'Record date' },
-      { key: 'amount', label: 'Original amount' },
-      { key: 'currency', label: 'Currency' },
-      { key: 'customer_id', label: 'Customer ID', optional: !invoice },
-      ...(invoice ? [] : [{ key: 'invoice_reference', label: 'Invoice reference', optional: true }]),
-    ];
-  });
-  namespace = 'books';
-  file?: File;
-  mapping: Record<string, string> = {};
-
-  constructor() {
-    void this.history(0);
+  readonly slots = [new FileSlot('invoice'), new FileSlot('payment')];
+  private readonly api = inject(FinanceApi);
+  private readonly id = workspaceId();
+  private readonly cache = inject(AllocationContext).mappings;
+  private readonly change = inject(ChangeDetectorRef);
+  readonly saving = signal(false);
+  readonly finished = signal(false);
+  source = 'books';
+  hasFile = (s: FileSlot) => !!s.file;
+  selected() {
+    return this.slots.some(this.hasFile);
+  }
+  ready() {
+    return this.slots.filter((s) => s.ready);
+  }
+  checking() {
+    return this.slots.some((s) => s.checking);
   }
 
-  setKind(kind: Kind) {
-    this.kind.set(kind);
-    this.reset();
+  drop(slot: FileSlot, event: DragEvent) {
+    event.preventDefault();
+    this.choose(slot, event.dataTransfer?.files ?? null);
   }
-
-  choose(event: Event) {
-    this.file = (event.target as HTMLInputElement).files?.[0];
-    this.reset();
+  choose(slot: FileSlot, files: FileList | null) {
+    if (this.saving()) return;
+    slot.version++;
+    slot.recorded = false;
+    slot.file = files?.length === 1 ? files[0] : undefined;
+    slot.preview = undefined;
+    slot.mapping = {};
+    slot.saved = '';
+    slot.error = '';
+    slot.expanded = false;
+    slot.checking = false;
+    slot.request.clear();
+    this.finished.set(false);
+    if (files && files.length > 1) slot.error = 'Choose one file at a time for this side.';
+    if (slot.file) void this.check(slot, true);
   }
-
-  setMapping(key: string, value: string) {
-    this.mapping = { ...this.mapping, [key]: value };
-    this.verified.set(false);
+  changeSource(value: string) {
+    this.source = value;
+    for (const s of this.slots) {
+      s.version++;
+      s.recorded = false;
+      s.preview = undefined;
+      s.mapping = {};
+      s.checking = false;
+      s.error = '';
+    }
   }
-
-  async preview() {
-    if (!this.file) return;
-    const file = this.file;
-    const kind = this.kind();
-    const namespace = this.namespace;
-    const mapping = this.mapping;
-    this.busy.set(true);
-    this.error.set('');
-    this.saved.set('');
-    this.verified.set(false);
+  recheck() {
+    for (const s of this.slots) if (s.file && !s.preview && !s.checking) void this.check(s, true);
+  }
+  map(slot: FileSlot, key: string, value: string) {
+    slot.expanded = true;
+    slot.recorded = false;
+    slot.mapping = { ...slot.mapping, [key]: value };
+    void this.check(slot);
+  }
+  private identity(slot: FileSlot, data: ImportPreview) {
+    return JSON.stringify([this.id, this.source, slot.kind, data.headers]);
+  }
+  async check(slot: FileSlot, recognize = false) {
+    const file = slot.file;
+    if (!file || !this.source.trim()) return;
+    const version = ++slot.version;
+    slot.checking = true;
+    slot.error = '';
     try {
-      const data = await this.api.previewImport(this.id, file, kind, namespace, mapping);
-      if (
-        file !== this.file ||
-        kind !== this.kind() ||
-        namespace !== this.namespace ||
-        mapping !== this.mapping
-      )
-        return;
-      this.result.set(data);
-      this.mapping = { ...data.mapping, ...this.mapping };
-      this.verified.set(true);
-    } catch (error) {
-      this.error.set(messageFor(error));
+      let data = await this.api.previewImport(this.id, file, slot.kind, this.source, slot.mapping);
+      if (slot.version !== version) return;
+      if (recognize) {
+        const remembered = this.cache.get(this.identity(slot, data));
+        slot.mapping = remembered ?? data.mapping;
+        if (remembered) {
+          slot.expanded = true;
+          data = await this.api.previewImport(this.id, file, slot.kind, this.source, slot.mapping);
+        }
+      }
+      if (slot.version !== version) return;
+      slot.preview = data;
+      if (slot.needsMapping || data.headers.some((h) => !Object.values(slot.mapping).includes(h)))
+        slot.expanded = true;
+    } catch (e) {
+      if (slot.version === version) {
+        slot.preview = undefined;
+        slot.error = messageFor(e);
+      }
     } finally {
-      this.busy.set(false);
+      if (slot.version === version) {
+        slot.checking = false;
+        this.change.markForCheck();
+      }
     }
   }
 
-  async commit() {
-    if (!this.file || !this.verified()) return;
-    this.busy.set(true);
-    this.error.set('');
+  async save(files: FileSlot[], reject = false) {
+    if (this.saving()) return;
+    this.finished.set(false);
+    this.saving.set(true);
     try {
-      const key = this.key.for([this.kind(), this.namespace, this.mapping]);
-      const batch = await this.api.import(
-        this.id,
-        key,
-        this.file,
-        this.kind(),
-        this.namespace,
-        this.mapping,
-      );
-      this.key.clear();
-      this.verified.set(false);
-      this.saved.set(
-        batch.result.valid
-          ? `${batch.result.accepted} ${batch.result.accepted === 1 ? 'record' : 'records'} imported. ${batch.result.duplicates} ${batch.result.duplicates === 1 ? 'duplicate' : 'duplicates'} skipped.`
-          : 'Rejected batch recorded. Review its issues in import history.',
-      );
-      await this.history(0);
-    } catch (error) {
-      this.error.set(messageFor(error));
+      for (const slot of files) {
+        if (!slot.file || slot.checking || !slot.preview || slot.preview.valid === reject) continue;
+        slot.error = '';
+        try {
+          const batch = await this.api.import(
+            this.id,
+            slot.request.for([this.source, slot.mapping]),
+            slot.file,
+            slot.kind,
+            this.source,
+            slot.mapping,
+          );
+          const result = batch.result;
+          slot.request.clear();
+          if (result.valid) {
+            this.cache.set(this.identity(slot, result), { ...slot.mapping });
+            slot.saved =
+              result.accepted +
+              ' ' +
+              (result.accepted === 1 ? 'record' : 'records') +
+              ' imported. ' +
+              result.duplicates +
+              (result.duplicates === 1 ? ' duplicate skipped.' : ' duplicates skipped.');
+            slot.file = undefined;
+            slot.preview = undefined;
+          } else {
+            slot.recorded = true;
+            slot.preview = result;
+            slot.saved = '';
+            slot.error =
+              'Rejected batch recorded. No records were imported. Check the original in History.';
+          }
+        } catch (e) {
+          // The acknowledgement may have been lost. An unchanged retry uses the same key.
+          slot.error = messageFor(e) + ' Check History or retry this same file.';
+        }
+      }
     } finally {
-      this.busy.set(false);
+      this.saving.set(false);
+      this.finished.set(!this.selected());
     }
-  }
-
-  async history(page: number) {
-    try {
-      this.batches.set(await this.api.imports(this.id, page));
-    } catch (error) {
-      this.error.set(messageFor(error));
-    }
-  }
-
-  private reset() {
-    this.result.set(null);
-    this.verified.set(false);
-    this.mapping = {};
-    this.error.set('');
-    this.saved.set('');
-    this.key.clear();
   }
 }

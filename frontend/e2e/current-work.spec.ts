@@ -40,7 +40,10 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const select = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 async function run(page: Page, url: string) {
   await page.goto(url);
-  await button(page, 'Run reconciliation').click();
+  await expect(page.locator('.matching')).toBeVisible();
+  const options = page.getByText('Match payments again or change options');
+  if (await options.isVisible()) await options.click();
+  await button(page, 'Match payments').click();
   await expect(page.getByRole('heading', { name: 'Current work', exact: true })).toBeVisible();
 }
 async function manual(page: Page, amount: string) {
@@ -58,7 +61,7 @@ test('empty workspace, manual partial and full, interrupted response, zero-case 
   const { url, api, current, upload } = await fixture(request);
   await page.goto(url);
   await expect(page.getByRole('link', { name: 'Import invoices or payments' })).toBeVisible();
-  await expect(button(page, 'Run reconciliation')).toHaveCount(0);
+  await expect(button(page, 'Match payments')).toHaveCount(0);
   await upload('invoice', invoice);
   await upload('payment', payment);
   await run(page, url);
@@ -145,6 +148,7 @@ test('subset confirmation leaves the remaining pair and reversal restores the gr
   await expect(page.getByText('CAD 100.00 unapplied')).toBeVisible();
   await button(page, 'Ambiguous group').click();
   await expect(button(page, 'Preview proposal 1')).toHaveCount(0);
+  await page.getByText('Search, filters and past matches').click();
   await select(page, 'View').selectOption(runId);
   await expect(page.getByRole('cell', { name: 'Confirmed', exact: true })).toBeVisible();
   await button(page, 'Ambiguous group').click();
@@ -183,6 +187,8 @@ test('a competing edit invalidates both proposal and manual previews without los
   await expect(page.getByRole('alert')).toContainText('preview again');
   await expect(button(page, 'Confirm proposal 1')).toHaveCount(0);
   await expect(page.getByText('CAD 75.00 outstanding')).toBeVisible();
+  if (process.env['CLERKLET_SCREENSHOTS'])
+    await page.screenshot({ path: process.env['CLERKLET_SCREENSHOTS'] + '/stale.png', fullPage: true });
   await expect(page.getByLabel('Review reason')).toHaveValue('Retain my evidence');
   await page.getByText('Enter manual allocation').click();
   await expect(page.getByLabel('Amount')).toHaveValue('75.00');
@@ -228,7 +234,7 @@ test('overpayment and rejected source remain visible, with positive lookup beyon
   await expect(page.getByText(/26 available invoices/)).toBeVisible();
   await page.getByRole('group', { name: 'Available invoices' }).getByText('Next').click();
   const option = select(page, 'Invoice');
-  await option.selectOption({ label: 'N60 · books · CAD 10.00' });
+  await option.selectOption({ label: 'N60 · green · 2026-01-01 · books · CAD 10.00' });
   await page.getByLabel('Find invoices').fill('N35');
   await button(page, 'Find invoices').click();
   await expect(page.getByText(/1 available invoice/)).toBeVisible();
