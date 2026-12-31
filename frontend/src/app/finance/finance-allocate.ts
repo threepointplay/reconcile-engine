@@ -1,13 +1,16 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { Kind, messageFor } from '../shared/api';
-import { MinorPipe } from '../shared/presentation';
+import { Kind, messageFor, Page } from '../shared/api';
+import { LabelPipe, MinorPipe, Pagination } from '../shared/presentation';
 import {
+  AllocationContext,
   AllocationLine,
   Balance,
+  balanceConflict,
   BalancePreview,
+  ExceptionCase,
   FinanceApi,
   RequestKey,
   workspaceId,
@@ -29,11 +32,25 @@ export function decimalToMinor(value: string): string | null {
 }
 
 @Component({
-  imports: [FormsModule, RouterLink, MinorPipe, FinanceChanges],
+  imports: [FormsModule, RouterLink, LabelPipe, MinorPipe, Pagination, FinanceChanges],
   template: `
     <section class="panel" aria-labelledby="allocation-heading">
       <div class="panel-header"><h2 id="allocation-heading">Manual allocation</h2></div>
       <div class="inset form-stack">
+        @if (origin(); as item) {
+          <p><a routerLink="../exceptions">Current work</a> · {{ item.category | label }}</p>
+          <p>{{ item.message }}</p>
+          <details open>
+            <summary>Related records</summary>
+            @for (record of item.related; track record.id) {
+              <p>
+                {{ record.kind | label }} {{ record.sourceId }} ·
+                {{ record.remainingMinor | minor: record.currency }} remaining
+              </p>
+            }
+          </details>
+          <p class="hint">This records a manual allocation. It does not confirm a proposal.</p>
+        }
         <p class="hint">
           Add one line per payment and invoice pair. A group commits together after you preview the
           balances.
@@ -48,6 +65,15 @@ export function decimalToMinor(value: string): string | null {
           /></label>
           <button class="button" type="submit">Find payments</button>
         </form>
+        @if (pages.payment(); as page) {
+          <app-pagination
+            [page]="page.page"
+            [size]="page.size"
+            [total]="page.total"
+            label="Available payments"
+            (pageChange)="lookup('payment', true, $event)"
+          />
+        }
         <form class="finance-filters" (ngSubmit)="lookup('invoice')">
           <label class="field"
             >Find invoices<input
@@ -58,6 +84,15 @@ export function decimalToMinor(value: string): string | null {
           /></label>
           <button class="button" type="submit">Find invoices</button>
         </form>
+        @if (pages.invoice(); as page) {
+          <app-pagination
+            [page]="page.page"
+            [size]="page.size"
+            [total]="page.total"
+            label="Available invoices"
+            (pageChange)="lookup('invoice', true, $event)"
+          />
+        }
         @if (lookupStatus()) {
           <p class="hint" role="status">{{ lookupStatus() }}</p>
         }
@@ -163,12 +198,18 @@ export function decimalToMinor(value: string): string | null {
 })
 export class FinanceAllocate {
   private readonly api = inject(FinanceApi);
+  private readonly router = inject(Router);
+  private readonly context = inject(AllocationContext);
+  readonly origin = signal<ExceptionCase | null>(null);
+  readonly pages = {
+    payment: signal<Page<Balance> | null>(null),
+    invoice: signal<Page<Balance> | null>(null),
+  };
   private readonly route = inject(ActivatedRoute);
   private readonly id = workspaceId();
   private readonly key = new RequestKey();
   private readonly retained = new Map<string, Balance>();
-  private readonly payments = signal<Balance[]>([]);
-  private readonly invoices = signal<Balance[]>([]);
+
   private readonly lookupVersion = { payment: 0, invoice: 0 };
   private nextId = 1;
   readonly lines = signal<DraftLine[]>([this.emptyLine()]);
@@ -185,9 +226,65 @@ export class FinanceAllocate {
   constructor() {
     void this.lookup('payment', false);
     void this.lookup('invoice', false);
+    const caseId = this.route.snapshot.queryParamMap.get('case');
+    if (caseId) {
+      void this.fromCase(caseId);
+      return;
+    }
     for (const kind of ['payment', 'invoice'] as const) {
       const selected = this.route.snapshot.queryParamMap.get(kind);
       if (selected) void this.prefill(kind, selected);
+    }
+  }
+
+  private async fromCase(caseId: string) {
+    this.busy.set(true);
+    const draft = this.context.draft;
+    this.context.draft = undefined;
+    try {
+      const snapshot = await this.api.current(this.id);
+      const item = snapshot.conditions.find((entry) => entry.id === caseId);
+      if (!item || !item.related.some((r) => r.kind === 'payment' && r.remainingMinor !== '0')) {
+        this.error.set('This case has changed. Check current work before selecting records.');
+        return;
+      }
+      this.origin.set(item);
+      if (draft?.workspace === this.id && draft.caseId === caseId) {
+        this.actor = draft.actor;
+        this.reason = draft.reason;
+      }
+      const eligible = item.related.filter((r) => r.remainingMinor !== '0');
+      for (const record of eligible) this.retained.set(record.id, record);
+      const proposal = item.proposals.length === 1 ? item.proposals[0] : undefined;
+      if (proposal && !proposal.decision && item.category !== 'COMPETING_REFERENCES') {
+        this.lines.set(
+          proposal.lines.map((line) => ({
+            id: this.nextId++,
+            payment: line.paymentId,
+            invoice: line.invoiceId,
+            amount:
+              line.amountMinor.padStart(3, '0').slice(0, -2) +
+              '.' +
+              line.amountMinor.slice(-2).padStart(2, '0'),
+          })),
+        );
+      } else {
+        const payments = eligible.filter((r) => r.kind === 'payment');
+        const invoices = eligible.filter((r) => r.kind === 'invoice');
+        const line = this.emptyLine();
+        if (payments.length === 1) line.payment = payments[0].id;
+        if (
+          invoices.length === 1 &&
+          item.status === 'ACTIONABLE' &&
+          item.category !== 'COMPETING_REFERENCES'
+        )
+          line.invoice = invoices[0].id;
+        this.lines.set([line]);
+      }
+    } catch (error) {
+      this.error.set(messageFor(error));
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -206,33 +303,76 @@ export class FinanceAllocate {
   }
 
   options(kind: Kind, id: string): Balance[] {
-    const visible = kind === 'payment' ? this.payments() : this.invoices();
+    const visible = this.pages[kind]()?.items ?? [];
     const selected = this.retained.get(id);
     return selected && !visible.some((record) => record.id === id) ? [selected, ...visible] : visible;
   }
 
-  async lookup(kind: Kind, announce = true) {
+  async lookup(kind: Kind, announce = true, page = 0) {
     const version = ++this.lookupVersion[kind];
+    if (announce) this.lookupStatus.set('');
     try {
       const result = await this.api.records(
         this.id,
         kind,
         kind === 'payment' ? this.paymentSearch : this.invoiceSearch,
+        'AVAILABLE',
+        page,
       );
       if (this.lookupVersion[kind] !== version) return;
-      const available = result.items.filter((record) => record.remainingMinor !== '0');
-      for (const item of available) this.retained.set(item.id, item);
-      (kind === 'payment' ? this.payments : this.invoices).set(available);
+      for (const item of result.items) this.retained.set(item.id, item);
+      this.pages[kind].set(result);
       if (announce)
         this.lookupStatus.set(
-          `${available.length} available ${kind}s shown. Narrow the search by source or customer ID.`,
+          `${result.total} available ${kind}s. Narrow the search by source or customer ID.`,
         );
     } catch (error) {
-      if (this.lookupVersion[kind] === version) this.error.set(messageFor(error));
+      if (this.lookupVersion[kind] !== version) return;
+      this.pages[kind].set(null);
+      this.error.set(messageFor(error));
+    }
+  }
+
+  private async recover(error: unknown) {
+    if (!balanceConflict(error)) {
+      this.error.set(messageFor(error));
+      return;
+    }
+    this.review.set(null);
+    this.lookupStatus.set('');
+    const ids = new Set(this.lines().flatMap((line) => [line.payment, line.invoice]));
+    for (const record of this.origin()?.related ?? []) ids.add(record.id);
+    try {
+      const selected = [...ids].filter(Boolean);
+      const fresh = new Map<string, Balance>();
+      for (let i = 0; i < selected.length; i += 400) {
+        for (const record of await this.api.balances(this.id, selected.slice(i, i + 400))) {
+          fresh.set(record.id, record);
+          this.retained.set(record.id, record);
+        }
+      }
+      this.origin.update(
+        (item) => item && { ...item, related: item.related.map((r) => fresh.get(r.id) ?? r) },
+      );
+      this.lines.update((rows) =>
+        rows.map((row) => ({
+          ...row,
+          payment: fresh.get(row.payment)?.remainingMinor === '0' ? '' : row.payment,
+          invoice: fresh.get(row.invoice)?.remainingMinor === '0' ? '' : row.invoice,
+        })),
+      );
+      await Promise.all([this.lookup('payment', false), this.lookup('invoice', false)]);
+      if (!this.error())
+        this.error.set(
+          'The amount exceeds a balance or the workspace changed. Check the updated selections and preview again before confirming.',
+        );
+    } catch (refreshError) {
+      this.error.set('Balances could not be refreshed. ' + messageFor(refreshError));
     }
   }
 
   async preview() {
+    if (this.busy()) return;
     this.invalidate();
     const lines = this.validLines();
     if (!lines) return;
@@ -240,13 +380,14 @@ export class FinanceAllocate {
     try {
       this.review.set(await this.api.preview(this.id, lines));
     } catch (error) {
-      this.error.set(messageFor(error));
+      await this.recover(error);
     } finally {
       this.busy.set(false);
     }
   }
 
   async commit() {
+    if (this.busy()) return;
     const preview = this.review();
     const lines = this.validLines();
     if (!preview || !lines || !this.actor.trim() || !this.reason.trim()) return;
@@ -255,22 +396,29 @@ export class FinanceAllocate {
     const actor = this.actor.trim();
     const reason = this.reason.trim();
     try {
-      await this.api.allocate(
+      const source = this.origin()?.sourceExceptionId ?? null;
+      const settlement = await this.api.allocate(
         this.id,
-        this.key.for([preview.revision, lines, actor, reason]),
+        this.key.for([preview.revision, lines, actor, reason, source]),
         preview.revision,
         lines,
         actor,
         reason,
+        source,
       );
       this.key.clear();
       this.review.set(null);
       this.lines.set([this.emptyLine()]);
       this.reason = '';
       this.saved.set(true);
+      if (this.origin()) {
+        this.context.receipt = { workspace: this.id, settlement, balances: preview };
+        await this.router.navigate(['../exceptions'], { relativeTo: this.route });
+        return;
+      }
       await Promise.all([this.lookup('payment', false), this.lookup('invoice', false)]);
     } catch (error) {
-      this.error.set(messageFor(error));
+      await this.recover(error);
     } finally {
       this.busy.set(false);
     }
@@ -279,7 +427,14 @@ export class FinanceAllocate {
   private async prefill(kind: Kind, id: string) {
     try {
       const { balance } = await this.api.record(this.id, id);
-      if (balance.kind !== kind || balance.remainingMinor === '0') return;
+      if (
+        balance.kind !== kind ||
+        balance.remainingMinor === '0' ||
+        this.busy() ||
+        this.review() ||
+        this.lines()[0][kind]
+      )
+        return;
       this.retained.set(id, balance);
       this.lines.update((rows) => [{ ...rows[0], [kind]: id }, ...rows.slice(1)]);
     } catch (error) {

@@ -11,7 +11,9 @@ import { AllocationLine, Balance, BalancePreview, PostedLine } from './finance-a
     <div class="table-scroll">
       <table class="numeric">
         <caption class="sr-only">
-          Allocation balance preview
+          {{
+            committed() ? 'Balances at commitment' : 'Allocation balance preview'
+          }}
         </caption>
         <thead>
           <tr>
@@ -37,6 +39,7 @@ import { AllocationLine, Balance, BalancePreview, PostedLine } from './finance-a
 })
 export class FinanceChanges {
   readonly value = input.required<BalancePreview>();
+  readonly committed = input(false);
 }
 
 @Component({

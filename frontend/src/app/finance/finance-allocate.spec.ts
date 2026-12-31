@@ -20,6 +20,43 @@ describe('manual allocation amounts', () => {
 });
 
 describe('FinanceAllocate', () => {
+  it('keeps a selected partial invoice across pages and ignores superseded lookups', async () => {
+    const records = vi.fn().mockResolvedValue({ items: [], total: 0, page: 0, size: 25 });
+    const route = {
+      snapshot: { queryParamMap: convertToParamMap({}) },
+      parent: { snapshot: { paramMap: convertToParamMap({ workspaceId: 'workspace' }) } },
+    };
+    TestBed.configureTestingModule({
+      imports: [FinanceAllocate],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: route },
+        { provide: FinanceApi, useValue: { records } },
+      ],
+    });
+    const editor = TestBed.createComponent(FinanceAllocate).componentInstance;
+    const partial = { id: 'partial', remainingMinor: '1', status: 'PARTIAL' };
+    records.mockResolvedValueOnce({ page: 1, size: 25, total: 26, items: [partial] });
+    editor.invoiceSearch = 'green';
+    await editor.lookup('invoice', true, 1);
+    expect(records).toHaveBeenLastCalledWith('workspace', 'invoice', 'green', 'AVAILABLE', 1);
+    editor.lines()[0].invoice = 'partial';
+    let finish!: (value: unknown) => void;
+    records.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const pending = editor.lookup('invoice');
+    const other = { id: 'other', remainingMinor: '20' };
+    records.mockResolvedValueOnce({ page: 0, size: 25, total: 1, items: [other] });
+    editor.invoiceSearch = 'other';
+    await editor.lookup('invoice');
+    finish({ items: [], page: 0, size: 25, total: 0 });
+    await pending;
+    expect(editor.options('invoice', editor.lines()[0].invoice)).toEqual([partial, other]);
+  });
+
   it('requires a fresh server preview after the proposed amount changes', async () => {
     const preview = vi.fn().mockResolvedValue({ revision: 3, balances: [] });
     const allocate = vi.fn();
