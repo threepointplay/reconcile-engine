@@ -4,7 +4,6 @@ import static io.reconcile.workspace.finance.FinanceStore.uuid;
 
 import io.reconcile.workspace.api.ApiException;
 import io.reconcile.workspace.api.ApiModels.PageResult;
-import io.reconcile.workspace.finance.FinanceModels.AllocationLine;
 import io.reconcile.workspace.finance.FinanceModels.Balance;
 import io.reconcile.workspace.finance.FinanceModels.Kind;
 import io.reconcile.workspace.finance.MatchingModels.*;
@@ -23,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 class WorkspaceMatching {
-    private static final int RECORD_LIMIT = 20_000;
+    static final int RECORD_LIMIT = 20_000;
     private final FinanceStore store;
     private final AllocationService allocations;
     private final ObjectMapper mapper;
@@ -63,6 +62,11 @@ class WorkspaceMatching {
                         FinanceStore::balance,
                         workspace,
                         RECORD_LIMIT + 1);
+        if (records.isEmpty() && store.controls(workspace).isEmpty()) {
+            throw ApiException.invalid(
+                    "EMPTY_WORKSPACE",
+                    "Import invoices or payments before running reconciliation.");
+        }
         boolean limited = records.size() > RECORD_LIMIT;
         if (!limited) records.addAll(closedReferences(workspace, records));
         WorkspaceMatcher.Result result =
@@ -151,7 +155,7 @@ class WorkspaceMatching {
                 FinanceStore::balance);
     }
 
-    private Map<UUID, String> allocatedCustomers(UUID workspace) {
+    Map<UUID, String> allocatedCustomers(UUID workspace) {
         Map<UUID, String> customers = new HashMap<>();
         store.jdbc.query(
                 """
@@ -166,7 +170,7 @@ class WorkspaceMatching {
         return customers;
     }
 
-    private Set<UUID> reviewOnlyPayments(UUID workspace) {
+    Set<UUID> reviewOnlyPayments(UUID workspace) {
         return store
                 .jdbc
                 .query(
@@ -227,17 +231,7 @@ class WorkspaceMatching {
                     statement.setObject(3, UUID.randomUUID());
                     statement.setString(4, proposal.proposal().evidence());
                     statement.setInt(5, proposal.rank());
-                    statement.setString(
-                            6,
-                            store.json.write(
-                                    proposal.proposal().edges().stream()
-                                            .map(
-                                                    edge ->
-                                                            new AllocationLine(
-                                                                    edge.payment(),
-                                                                    edge.invoice(),
-                                                                    Long.toString(edge.amount())))
-                                            .toList()));
+                    statement.setString(6, store.json.write(proposal.proposal().lines()));
                 });
     }
 
@@ -300,7 +294,8 @@ class WorkspaceMatching {
                     hash,
                     actor,
                     reason,
-                    AllocationService.normalize(proposal.lines()));
+                    AllocationService.normalize(proposal.lines()),
+                    null);
             state = "CONFIRMED";
         } else if (action == Action.REJECT) {
             state =
@@ -413,6 +408,14 @@ class WorkspaceMatching {
                 WHERE p.workspace_id = e.workspace_id AND p.exception_id = e.id), '[]'::jsonb) AS proposals
             FROM workspace_exception e
             """;
+
+    List<ExceptionCase> runEvidence(UUID workspace, UUID run) {
+        return store.jdbc.query(
+                EXCEPTIONS + " WHERE e.workspace_id = ? AND e.run_id = ?",
+                this::exceptionRow,
+                workspace,
+                run);
+    }
 
     ExceptionCase getException(UUID workspace, UUID exception) {
         return store

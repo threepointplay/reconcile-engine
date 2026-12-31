@@ -19,6 +19,23 @@ import org.junit.jupiter.api.Test;
 
 class WorkspaceMatcherTest {
     @Test
+    void workspaceLimitRetainsOpenEndpointsAndIndependentEvidenceWithoutSuggestions() {
+        var records =
+                List.of(
+                        balance(Kind.payment, "pay", "a", 40, "inv"),
+                        balance(Kind.invoice, "inv", "a", 40, null),
+                        balance(Kind.payment, "other", "b", 60, null),
+                        balance(Kind.payment, "bad", "b", 20, "inv"));
+        var work = WorkspaceMatcher.current(records, Map.of(), Set.of(), 30, Map.of(), true);
+        assertThat(work)
+                .extracting(WorkspaceMatcher.ExceptionCase::category)
+                .containsExactly("REFERENCE_CONTRADICTION", "UNASSESSED");
+        assertThat(work.getLast().records())
+                .containsExactlyInAnyOrderElementsOf(records.subList(0, 3));
+        assertThat(work).allMatch(item -> item.proposals().isEmpty());
+    }
+
+    @Test
     void equalTotalsAreReviewedAcrossAllGroupedCardinalities() {
         var records =
                 List.of(

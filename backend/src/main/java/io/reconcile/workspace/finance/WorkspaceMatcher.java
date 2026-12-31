@@ -1,6 +1,7 @@
 package io.reconcile.workspace.finance;
 
 import io.reconcile.workspace.finance.AllocationService.Edge;
+import io.reconcile.workspace.finance.FinanceModels.AllocationLine;
 import io.reconcile.workspace.finance.FinanceModels.Balance;
 import io.reconcile.workspace.finance.FinanceModels.Kind;
 import java.math.BigInteger;
@@ -33,7 +34,18 @@ final class WorkspaceMatcher {
                     .thenComparing(Balance::sourceId)
                     .thenComparing(Balance::id);
 
-    record Proposal(String evidence, List<Edge> edges) {}
+    record Proposal(String evidence, List<Edge> edges) {
+        List<AllocationLine> lines() {
+            return edges.stream()
+                    .map(
+                            edge ->
+                                    new AllocationLine(
+                                            edge.payment(),
+                                            edge.invoice(),
+                                            Long.toString(edge.amount())))
+                    .toList();
+        }
+    }
 
     record ExceptionCase(
             String category, String message, List<Balance> records, List<Proposal> proposals) {}
@@ -46,15 +58,15 @@ final class WorkspaceMatcher {
 
     private record PartitionKey(String namespace, String currency, String customer) {}
 
-    private record Partition(List<Balance> payments, List<Balance> invoices) {
-        Partition() {
-            this(new ArrayList<>(), new ArrayList<>());
+    private record Partition(List<Balance> payments, List<Balance> invoices, boolean current) {
+        Partition(boolean current) {
+            this(new ArrayList<>(), new ArrayList<>(), current);
         }
 
         List<Balance> records() {
             List<Balance> result = new ArrayList<>(payments);
             result.addAll(invoices);
-            return result.stream().limit(40).toList();
+            return current ? result : result.stream().limit(40).toList();
         }
     }
 
@@ -68,6 +80,38 @@ final class WorkspaceMatcher {
             Set<UUID> reviewOnlyPayments,
             int window,
             boolean autoReferences) {
+        return evaluate(
+                records,
+                allocatedCustomers,
+                reviewOnlyPayments,
+                window,
+                autoReferences,
+                null,
+                false);
+    }
+
+    // A read has access to closed records as well. They can establish evidence but cannot
+    // reserve open invoices, enter candidate search or cause a posting.
+    static List<ExceptionCase> current(
+            List<Balance> records,
+            Map<UUID, String> customers,
+            Set<UUID> reviewOnly,
+            int window,
+            Map<UUID, Set<UUID>> applied,
+            boolean limited) {
+        return evaluate(records, customers, reviewOnly, window, false, applied, limited)
+                .exceptions();
+    }
+
+    private static Result evaluate(
+            List<Balance> records,
+            Map<UUID, String> allocatedCustomers,
+            Set<UUID> reviewOnlyPayments,
+            int window,
+            boolean autoReferences,
+            Map<UUID, Set<UUID>> applied,
+            boolean limited) {
+        boolean current = applied != null;
         long started = System.nanoTime();
         List<Balance> sorted = records.stream().sorted(ORDER).toList();
         Map<ReferenceKey, Balance> invoicesByReference = new HashMap<>();
@@ -85,13 +129,25 @@ final class WorkspaceMatcher {
         Map<Balance, Proposal> explicit = new LinkedHashMap<>();
         Map<UUID, BigInteger> claims = new HashMap<>();
         for (Balance payment : sorted) {
-            if (payment.kind() != Kind.payment
-                    || payment.available() == 0
-                    || payment.reference() == null) continue;
+            if (payment.kind() != Kind.payment) continue;
+            boolean closed = payment.available() == 0;
+            if (closed && !current) continue;
+            if (payment.reference() == null) {
+                if (current && payment.customer() == null) {
+                    exceptions.add(
+                            exception(
+                                    "MISSING_EVIDENCE",
+                                    "The source has neither a customer nor an invoice reference. Verify the remittance.",
+                                    payment,
+                                    List.of()));
+                    protectedRecords.add(payment.id());
+                }
+                continue;
+            }
             protectedRecords.add(payment.id());
             References references = referenceTargets(payment, invoicesByReference);
             List<Balance> targets = references.targets();
-            targets.forEach(invoice -> protectedRecords.add(invoice.id()));
+            if (!closed) targets.forEach(invoice -> protectedRecords.add(invoice.id()));
             String customer = allocatedCustomers.getOrDefault(payment.id(), payment.customer());
             if (!references.resolved()) {
                 exceptions.add(
@@ -116,6 +172,26 @@ final class WorkspaceMatcher {
                                 "A named invoice has a contradictory currency or customer identity.",
                                 payment,
                                 targets));
+                continue;
+            }
+            if (closed) continue;
+            if (current
+                    && targets.stream()
+                            .allMatch(
+                                    invoice ->
+                                            invoice.available() == 0
+                                                    && applied.getOrDefault(payment.id(), Set.of())
+                                                            .contains(invoice.id()))) {
+                exceptions.add(
+                        exception(
+                                "UNAPPLIED_OVERPAYMENT",
+                                "The named invoices are settled. Check how to handle the remaining payment.",
+                                payment,
+                                targets));
+                continue;
+            }
+            if (limited) {
+                protectedRecords.remove(payment.id());
                 continue;
             }
             if (targets.stream()
@@ -164,6 +240,29 @@ final class WorkspaceMatcher {
             explicit.put(
                     payment,
                     new Proposal("Explicit invoice reference in the same source namespace", edges));
+        }
+        if (limited) {
+            Map<String, List<Balance>> unassessed = new LinkedHashMap<>();
+            for (Balance record : sorted) {
+                if (record.available() > 0
+                        && (record.kind() == Kind.invoice
+                                || !protectedRecords.contains(record.id()))) {
+                    unassessed
+                            .computeIfAbsent(record.currency(), unused -> new ArrayList<>())
+                            .add(record);
+                }
+            }
+            unassessed
+                    .values()
+                    .forEach(
+                            group ->
+                                    exceptions.add(
+                                            new ExceptionCase(
+                                                    "UNASSESSED",
+                                                    "Too many open records for candidate search. Check balances manually.",
+                                                    group,
+                                                    List.of())));
+            return new Result(List.of(), exceptions);
         }
         Map<UUID, Balance> invoiceById = new HashMap<>();
         invoicesByReference.values().forEach(invoice -> invoiceById.put(invoice.id(), invoice));
@@ -218,7 +317,7 @@ final class WorkspaceMatcher {
                 continue;
             }
             var key = new PartitionKey(record.sourceNamespace(), record.currency(), customer);
-            Partition partition = partitions.computeIfAbsent(key, unused -> new Partition());
+            Partition partition = partitions.computeIfAbsent(key, unused -> new Partition(current));
             (record.kind() == Kind.payment ? partition.payments() : partition.invoices())
                     .add(record);
         }

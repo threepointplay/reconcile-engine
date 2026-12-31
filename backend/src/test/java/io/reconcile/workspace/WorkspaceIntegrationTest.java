@@ -66,6 +66,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -349,6 +350,297 @@ class WorkspaceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id.toString()));
         return path + "/" + id;
+    }
+
+    private JsonNode work(String workspace) throws Exception {
+        var result =
+                mvc.perform(get(workspace + "/current-work"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.version").value(1))
+                        .andReturn()
+                        .getResponse();
+        var snapshot = mapper.readTree(result.getContentAsString());
+        var counts = snapshot.path("counts");
+        assertThat(snapshot.path("conditions").size())
+                .isEqualTo(counts.path("total").asInt())
+                .isEqualTo(
+                        counts.path("actionable").asInt()
+                                + counts.path("blocked").asInt()
+                                + counts.path("unassessed").asInt());
+        for (var currency : snapshot.path("progress")) {
+            var control = currency.path("control");
+            assertThat(control.path("valid").asBoolean()).isTrue();
+            var allocated = new java.math.BigInteger(control.path("allocated").asText());
+            assertThat(
+                            allocated
+                                    .add(
+                                            new java.math.BigInteger(
+                                                    control.path("unapplied").asText()))
+                                    .toString())
+                    .isEqualTo(control.path("paymentTotal").asText());
+            assertThat(
+                            allocated
+                                    .add(
+                                            new java.math.BigInteger(
+                                                    control.path("outstanding").asText()))
+                                    .toString())
+                    .isEqualTo(control.path("invoiceTotal").asText());
+        }
+        return snapshot;
+    }
+
+    private JsonNode command(String path, Object body) throws Exception {
+        return mapper.readTree(
+                mvc.perform(
+                                post(path)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(mapper.writeValueAsString(body)))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString());
+    }
+
+    private JsonNode match(String workspace, boolean automatic) throws Exception {
+        return command(
+                workspace + "/runs",
+                Map.of(
+                        "requestId",
+                        UUID.randomUUID(),
+                        "windowDays",
+                        30,
+                        "autoReferences",
+                        automatic));
+    }
+
+    @Test
+    void manualOriginIsEvidenceOnlyAndReversalReopensCashAfterEmptyRun() throws Exception {
+        String workspace = persistentWorkspace();
+        assertThat(work(workspace).path("assessment").asText()).isEqualTo("EMPTY");
+        mvc.perform(
+                        post(workspace + "/runs")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                Map.of(
+                                                        "requestId",
+                                                        UUID.randomUUID(),
+                                                        "windowDays",
+                                                        30))))
+                .andExpect(status().is4xxClientError());
+        importV4(workspace, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        assertThat(work(workspace).at("/counts/total").asInt()).isZero();
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "payment",
+                PAYMENTS.substring(0, PAYMENTS.indexOf("PAY-2")),
+                "{}");
+        var initial = work(workspace);
+        assertThat(initial.path("runCoverage").asText()).isEqualTo("NO_RUN");
+        assertThat(initial.at("/conditions/0/proposals/0/id").isNull()).isTrue();
+        var run = match(workspace, true);
+        var open = work(workspace).at("/conditions/0");
+        var source = UUID.fromString(open.path("sourceExceptionId").asText());
+        var paymentId = recordId(workspace, "payment", "PAY-1");
+        var invoiceId = recordId(workspace, "invoice", "INV-1");
+        var lines = List.of(new AllocationLine(paymentId, invoiceId, "500"));
+        long revision = previewV4(workspace, lines);
+        assertThat(work(workspace).at("/conditions/0")).isEqualTo(open);
+        var partial =
+                new AllocationCommand(UUID.randomUUID(), revision, "Tester", "Part", lines, source);
+        var unrelated =
+                new AllocationCommand(
+                        UUID.randomUUID(), revision, "Tester", "Part", lines, UUID.randomUUID());
+        mvc.perform(
+                        post(workspace + "/allocations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(unrelated)))
+                .andExpect(status().is4xxClientError())
+                .andExpect(jsonPath("$.code").value("INVALID_ORIGIN"));
+        var posted = command(workspace + "/allocations", partial);
+        assertThat(posted.path("sourceExceptionId").asText()).isEqualTo(source.toString());
+        assertThat(command(workspace + "/allocations", partial)).isEqualTo(posted);
+        var changedOrigin =
+                new AllocationCommand(partial.requestId(), revision, "Tester", "Part", lines);
+        mvc.perform(
+                        post(workspace + "/allocations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(changedOrigin)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REQUEST_CONFLICT"));
+        var remaining = work(workspace);
+        assertThat(remaining.at("/conditions/0/related/0/remainingMinor").asText())
+                .isEqualTo("1000");
+        assertThat(remaining.at("/conditions/0/proposals/0/lines/0/amountMinor").asText())
+                .isEqualTo("1000");
+        assertThat(remaining.at("/conditions/0/proposals/0/id").isNull()).isTrue();
+        var finalLines = List.of(new AllocationLine(paymentId, invoiceId, "1000"));
+        var full =
+                new AllocationCommand(
+                        UUID.randomUUID(),
+                        previewV4(workspace, finalLines),
+                        "Tester",
+                        "Rest",
+                        finalLines);
+        command(workspace + "/allocations", full);
+        assertThat(work(workspace).at("/counts/total").asInt()).isZero();
+        mvc.perform(get(workspace + "/runs/" + run.path("id").asText() + "/exceptions"))
+                .andExpect(jsonPath("$.items[0].reviewState").value("OPEN"))
+                .andExpect(jsonPath("$.items[0].related[0].remainingMinor").value("1500"));
+        assertThat(match(workspace, true).at("/snapshot/exceptions").asInt()).isZero();
+        command(
+                workspace + "/allocations/" + full.requestId() + "/reverse",
+                new ReversalCommand(UUID.randomUUID(), "Tester", "Correction"));
+        var restored = work(workspace);
+        assertThat(restored.path("runCoverage").asText()).isEqualTo("STALE");
+        assertThat(restored.at("/counts/total").asInt()).isOne();
+        assertThat(restored.path("reviews").asInt()).isZero();
+        assertThat(restored.at("/progress/0/payments/PARTIAL").asInt()).isOne();
+        assertThat(restored.at("/progress/0/control/unapplied").asText()).isEqualTo("1000");
+    }
+
+    @Test
+    void nonFinancialChangesAndAutomaticExcessSurviveDismissalAndReversal() throws Exception {
+        String workspace = persistentWorkspace();
+        String cash =
+                """
+                payment_id,invoice_reference,payment_date,amount,currency,customer_id
+                PAY-1,INV-1,2026-01-02,20.00,CAD,C-1
+                """;
+        importV4(workspace, UUID.randomUUID(), "payment", cash, "{}");
+        assertThat(work(workspace).at("/counts/categories/REFERENCE_UNRESOLVED").asInt()).isOne();
+        importV4(workspace, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        var eligible = work(workspace);
+        assertThat(eligible.at("/progress/0/control/allocated").asText()).isEqualTo("0");
+        assertThat(eligible.at("/counts/categories/REFERENCE_REVIEW").asInt()).isOne();
+        match(workspace, false);
+        var original = work(workspace);
+        var source = original.at("/conditions/0/sourceExceptionId").asText();
+        command(
+                workspace + "/exceptions/" + source + "/reviews",
+                Map.of(
+                        "requestId",
+                        UUID.randomUUID(),
+                        "action",
+                        "DISMISS",
+                        "actor",
+                        "Reviewer",
+                        "reason",
+                        "Check later"));
+        importV4(workspace, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        importV4(workspace, UUID.randomUUID(), "invoice", INVOICES.replace("15.00", "17.00"), "{}");
+        var after = work(workspace);
+        assertThat(after.path("revision")).isEqualTo(original.path("revision"));
+        assertThat(after.path("imports").asInt()).isEqualTo(4);
+        assertThat(after.path("reviews").asInt()).isOne();
+        assertThat(after.at("/counts/categories/IMPORT_CONFLICT").asInt()).isOne();
+        assertThat(after.at("/conditions/0/proposals").size()).isZero();
+        assertThat(after.at("/progress/0/control/unapplied").asText()).isEqualTo("2000");
+        assertThat(match(workspace, true).at("/snapshot/exceptions").asInt()).isZero();
+        var residual = work(workspace);
+        assertThat(residual.at("/counts/categories/UNAPPLIED_OVERPAYMENT").asInt()).isOne();
+        assertThat(residual.at("/counts/categories/IMPORT_CONFLICT").asInt()).isOne();
+        assertThat(residual.at("/progress/0/control/unapplied").asText()).isEqualTo("500");
+        var download =
+                mvc.perform(get(workspace + "/current-work?download=true"))
+                        .andExpect(header().exists("Content-Disposition"))
+                        .andReturn()
+                        .getResponse();
+        var exported = mapper.readTree(download.getContentAsString());
+        assertThat(exported.path("conditions")).isEqualTo(residual.path("conditions"));
+        assertThat(exported.path("progress")).isEqualTo(residual.path("progress"));
+        UUID operation = jdbc.queryForObject("SELECT id FROM workspace_settlement", UUID.class);
+        command(
+                workspace + "/allocations/" + operation + "/reverse",
+                new ReversalCommand(UUID.randomUUID(), "Reviewer", "Wrong advice"));
+        assertThat(work(workspace).at("/counts/categories/REFERENCE_REVIEW").asInt()).isOne();
+        assertThat(match(workspace, true).at("/snapshot/automaticGroups").asInt()).isZero();
+    }
+
+    @Test
+    void independentMultiLinePostingPreservesClosedEvidenceAndCurrencySeparation()
+            throws Exception {
+        String workspace = persistentWorkspace();
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "invoice",
+                INVOICES + "I-USD,C-1,2026-01-01,25.00,USD\n",
+                "{}");
+        importV4(
+                workspace,
+                UUID.randomUUID(),
+                "payment",
+                """
+                payment_id,invoice_reference,payment_date,amount,currency,customer_id
+                P-A,I-USD,2026-01-02,5.00,CAD,C-1
+                P-B,,2026-01-02,5.00,CAD,
+                P-C,INV-1,2026-01-02,10.00,CAD,C-1
+                P-D,INV-1,2026-01-02,10.00,CAD,C-1
+                """,
+                "{}");
+        match(workspace, true);
+        var before = work(workspace);
+        assertThat(before.at("/counts/categories/COMPETING_REFERENCES").asInt()).isEqualTo(2);
+        UUID invoice = recordId(workspace, "invoice", "INV-1");
+        var lines =
+                List.of(
+                        new AllocationLine(recordId(workspace, "payment", "P-A"), invoice, "500"),
+                        new AllocationLine(recordId(workspace, "payment", "P-B"), invoice, "500"),
+                        new AllocationLine(recordId(workspace, "payment", "P-C"), invoice, "500"));
+        command(
+                workspace + "/allocations",
+                new AllocationCommand(
+                        UUID.randomUUID(),
+                        previewV4(workspace, lines),
+                        "Tester",
+                        "Independent",
+                        lines));
+        var after = work(workspace);
+        assertThat(after.at("/counts/categories/REFERENCE_CONTRADICTION").asInt()).isOne();
+        assertThat(after.at("/counts/categories/MISSING_EVIDENCE").asInt()).isOne();
+        assertThat(after.at("/counts/categories/REFERENCE_UNAVAILABLE").asInt()).isOne();
+        assertThat(after.at("/counts/categories/UNAPPLIED_OVERPAYMENT").asInt()).isOne();
+        assertThat(after.at("/progress/0/payments/ALLOCATED").asInt()).isEqualTo(2);
+        assertThat(after.at("/progress/0/control/unapplied").asText()).isEqualTo("1500");
+        assertThat(after.at("/progress/1/control/outstanding").asText()).isEqualTo("2500");
+        assertThat(after.at("/progress/1/counts/total").asInt()).isZero();
+    }
+
+    @Test
+    void limitedSearchKeepsEveryRecordAndAvailableLookupCountsBeforePaging() throws Exception {
+        String workspace = persistentWorkspace();
+        StringBuilder invoices = new StringBuilder(INVOICES);
+        StringBuilder payments =
+                new StringBuilder(
+                        "payment_id,invoice_reference,payment_date,amount,currency,customer_id\n");
+        for (int i = 10; i <= 85; i++) {
+            invoices.append("N" + i + ",green,2026-01-01,10.00,CAD\n");
+            if (i < 35) payments.append("P" + i + ",N" + i + ",2026-01-02,10.00,CAD,green\n");
+        }
+        payments.append("P35,N35,2026-01-02,5.00,CAD,green\nP36,,2026-01-02,5.00,CAD,green\n");
+        importV4(workspace, UUID.randomUUID(), "invoice", invoices.toString(), "{}");
+        importV4(workspace, UUID.randomUUID(), "payment", payments.toString(), "{}");
+        match(workspace, true);
+        var limited = work(workspace);
+        assertThat(limited.path("runCoverage").asText()).isEqualTo("LIMITED");
+        assertThat(limited.at("/counts/unassessed").asInt()).isOne();
+        assertThat(limited.at("/conditions/0/related").size()).isEqualTo(52);
+        for (int page : List.of(0, 1, 2)) {
+            mvc.perform(
+                            get(workspace + "/records")
+                                    .param("kind", "invoice")
+                                    .param("status", "AVAILABLE")
+                                    .param("search", "GREEN")
+                                    .param("page", Integer.toString(page)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(51))
+                    .andExpect(jsonPath("$.items[0].sourceId").value("N" + (35 + page * 25)))
+                    .andExpect(
+                            jsonPath("$.items[0].status")
+                                    .value(page == 0 ? "PARTIAL" : "OUTSTANDING"));
+        }
     }
 
     private void v4Fixtures(String workspace) throws Exception {

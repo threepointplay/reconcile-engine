@@ -43,6 +43,8 @@ class AllocationService {
         }
         List<Edge> lines = normalize(command.lines());
         String hash = digest("MANUAL", command.expectedRevision(), actor, reason, lines);
+        UUID origin = command.sourceExceptionId();
+        if (origin != null) hash = digest(hash, origin);
         Workspace workspace = store.workspace(id, true);
         if (replayed(id, request, hash)) return store.settlement(id, request);
         if (workspace.revision() != command.expectedRevision()) {
@@ -50,7 +52,28 @@ class AllocationService {
                     "STALE_PREVIEW",
                     "The workspace changed. Review a new preview before confirming.");
         }
-        post(id, request, "MANUAL", hash, actor, reason, lines);
+        if (origin != null) {
+            var related =
+                    store.jdbc.queryForList(
+                            """
+                    SELECT (record->>'id')::uuid FROM workspace_exception e,
+                        LATERAL jsonb_array_elements(e.related) record
+                    WHERE e.workspace_id = ? AND e.id = ?
+                    """,
+                            UUID.class,
+                            id,
+                            origin);
+            if (lines.stream()
+                    .noneMatch(
+                            line ->
+                                    related.contains(line.payment())
+                                            || related.contains(line.invoice()))) {
+                throw ApiException.invalid(
+                        "INVALID_ORIGIN",
+                        "Select a record from this case or start a separate allocation.");
+            }
+        }
+        post(id, request, "MANUAL", hash, actor, reason, lines, origin);
         return store.settlement(id, request);
     }
 
@@ -92,19 +115,21 @@ class AllocationService {
             String hash,
             String actor,
             String reason,
-            List<Edge> lines) {
+            List<Edge> lines,
+            UUID origin) {
         Checked checked = validate(workspace, lines);
         store.jdbc.update(
                 """
-                INSERT INTO workspace_settlement (workspace_id, id, request_sha256, type, actor, reason)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO workspace_settlement (workspace_id, id, request_sha256, type, actor, reason, source_exception_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 workspace,
                 operation,
                 hash,
                 type,
                 actor,
-                reason);
+                reason,
+                origin);
         insertEdges(
                 workspace,
                 type,
