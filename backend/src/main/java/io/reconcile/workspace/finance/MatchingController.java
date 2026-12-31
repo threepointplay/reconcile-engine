@@ -20,20 +20,39 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 @RestController
 @RequestMapping("/api/v4/workspaces/{workspace}")
 class MatchingController {
+    private final CurrentWork current;
     private final FinanceStore store;
     private final WorkspaceMatching matching;
     private final WorkspaceExports exports;
     private final ProposalAdvice advice;
 
     MatchingController(
+            CurrentWork current,
             FinanceStore store,
             WorkspaceMatching matching,
             WorkspaceExports exports,
             ProposalAdvice advice) {
+        this.current = current;
         this.store = store;
         this.matching = matching;
         this.exports = exports;
         this.advice = advice;
+    }
+
+    @GetMapping("/current-work")
+    ResponseEntity<CurrentWork.Snapshot> currentWork(
+            @PathVariable UUID workspace, @RequestParam(defaultValue = "false") boolean download) {
+        var response =
+                ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore());
+        if (download) {
+            response.header(
+                    HttpHeaders.CONTENT_DISPOSITION,
+                    ContentDisposition.attachment()
+                            .filename("current-work-v1-" + workspace + ".json")
+                            .build()
+                            .toString());
+        }
+        return response.body(current.read(workspace));
     }
 
     @PostMapping("/runs")

@@ -30,6 +30,7 @@ import { FinanceLines } from './finance-tables';
         <label class="field"
           >Financial status<select name="status" [(ngModel)]="status">
             <option value="">All statuses</option>
+            <option value="AVAILABLE">Positive balance (including partial)</option>
             <option [value]="kind === 'invoice' ? 'OUTSTANDING' : 'UNAPPLIED'">
               {{ kind === 'invoice' ? 'Outstanding' : 'Unapplied' }}
             </option>
@@ -93,12 +94,16 @@ import { FinanceLines } from './finance-tables';
       <section class="panel" aria-labelledby="balance-detail">
         <div class="panel-header">
           <h2 id="balance-detail">{{ selected.balance.sourceId }}</h2>
-          <a
-            class="button compact"
-            [routerLink]="['../allocate']"
-            [queryParams]="selection(selected.balance)"
-            >Allocate this record</a
-          >
+          @if (selected.balance.remainingMinor !== '0') {
+            <a
+              class="button compact"
+              [routerLink]="['../allocate']"
+              [queryParams]="selection(selected.balance)"
+              >Allocate this record</a
+            >
+          } @else {
+            <a class="button compact" routerLink="../audit">Open audit history</a>
+          }
         </div>
         <div class="inset form-stack">
           <p>
@@ -155,6 +160,7 @@ export class FinanceBalances {
   private selectionRequest = 0;
 
   constructor() {
+    this.status = this.route.snapshot.queryParamMap.get('status') === 'AVAILABLE' ? 'AVAILABLE' : '';
     void this.load(0);
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((parameters) => {
       const id = parameters.get('record');

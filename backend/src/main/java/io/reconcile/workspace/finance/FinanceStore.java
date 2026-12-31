@@ -128,14 +128,17 @@ class FinanceStore {
 
     PageResult<Balance> records(
             UUID id, Kind kind, String search, String state, int page, int size) {
+        boolean available = state.equals("AVAILABLE");
         String where =
                 """
                 WHERE workspace_id = ? AND kind = ? AND
                    (strpos(identifier, ?) > 0 OR strpos(COALESCE(customer_key, ''), ?) > 0)
                 """
-                        + (state.isEmpty() ? "" : " AND (" + STATUS + ") = ?");
+                        + (available
+                                ? " AND remaining_minor > 0"
+                                : state.isEmpty() ? "" : " AND (" + STATUS + ") = ?");
         Object[] filters =
-                state.isEmpty()
+                state.isEmpty() || available
                         ? new Object[] {id, kind.name(), search, search}
                         : new Object[] {id, kind.name(), search, search, state};
         return page(
@@ -226,7 +229,8 @@ class FinanceStore {
                 uuid(row, "reverses_id"),
                 uuid(row, "reversed_by"),
                 row.getTimestamp("created_at").toInstant(),
-                lines);
+                lines,
+                uuid(row, "source_exception_id"));
     }
 
     <T> PageResult<T> page(

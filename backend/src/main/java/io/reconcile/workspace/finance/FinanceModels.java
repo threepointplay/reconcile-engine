@@ -74,7 +74,17 @@ public final class FinanceModels {
             Long expectedRevision,
             String actor,
             String reason,
-            List<AllocationLine> lines) {}
+            List<AllocationLine> lines,
+            UUID sourceExceptionId) {
+        public AllocationCommand(
+                UUID requestId,
+                Long expectedRevision,
+                String actor,
+                String reason,
+                List<AllocationLine> lines) {
+            this(requestId, expectedRevision, actor, reason, lines, null);
+        }
+    }
 
     public record ReversalCommand(UUID requestId, String actor, String reason) {}
 
@@ -104,7 +114,8 @@ public final class FinanceModels {
             UUID reversesId,
             UUID reversedBy,
             Instant createdAt,
-            List<PostedLine> lines) {}
+            List<PostedLine> lines,
+            UUID sourceExceptionId) {}
 
     public record RecordDetail(
             Balance balance, io.reconcile.workspace.api.ApiModels.PageResult<Settlement> history) {}

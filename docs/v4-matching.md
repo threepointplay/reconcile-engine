@@ -2,6 +2,8 @@
 
 The V4 matcher works on current workspace balances across all accepted imports. Java reads those balances and applies eligible references under the same transaction that posts the allocations. Python and DuckDB still serve the V3 run processor and CLI reports. Keeping the current-balance matching loop in Java lets a run hold one database transaction across reading, matching, posting and capturing its snapshot.
 
+The [current-work read](phase-2/current-work.md) uses the same Java eligibility and grouping rules with automatic posting disabled. It also checks closed references for contradictions and distinguishes excess cash using active allocation lines. Historical evidence remains bounded as originally recorded. Current limited groups include all affected records. Only the explicit run command can initiate automatic posting.
+
 ## Evidence order
 
 1. Resolve a payment's explicit reference inside its source namespace. An exact whole identifier takes precedence over splitting on semicolons. A list may name up to eight invoices. Eligibility requires matching currency, consistent customer identity, and a payment date from the invoice date through the configured window. A single eligible reference can post up to the smaller balance. A multi-invoice reference can post when its open invoices sum to the unapplied payment. The operator can send every explicit reference to review by clearing the automatic option.

@@ -94,33 +94,45 @@ export class PersistentWorkspace {
             </table>
           </div>
         } @else {
-          <p class="inset hint">Import invoice or payment records to see financial controls.</p>
+          <p class="inset hint">
+            <a routerLink="imports">Import invoices or payments</a> to get started.
+          </p>
         }
       } @else if (!error()) {
         <p class="inset hint" role="status">Loading controls…</p>
       }
     </section>
 
-    <section class="panel" aria-labelledby="run-reconciliation">
-      <div class="panel-header"><h2 id="run-reconciliation">Run reconciliation</h2></div>
-      <form class="inset form-stack" (ngSubmit)="reconcile()">
-        <label class="field"
-          >Date window in days
-          <input type="number" name="window" min="0" max="365" step="1" required [(ngModel)]="window" />
-        </label>
-        <label class="checkbox"
-          ><input type="checkbox" name="autoReferences" [(ngModel)]="autoReferences" /> Apply eligible
-          explicit invoice references automatically</label
-        >
-        <button
-          type="submit"
-          class="button primary"
-          [disabled]="working() || window === null || window < 0 || window > 365"
-        >
-          {{ working() ? 'Reconciling…' : 'Run reconciliation' }}
-        </button>
-      </form>
-    </section>
+    @if (controls()?.length) {
+      <section class="panel" aria-labelledby="run-reconciliation">
+        <div class="panel-header"><h2 id="run-reconciliation">Run reconciliation</h2></div>
+        <form class="inset form-stack" (ngSubmit)="reconcile()">
+          <label class="field"
+            >Date window in days
+            <input
+              type="number"
+              name="window"
+              min="0"
+              max="365"
+              step="1"
+              required
+              [(ngModel)]="window"
+            />
+          </label>
+          <label class="checkbox"
+            ><input type="checkbox" name="autoReferences" [(ngModel)]="autoReferences" /> Apply eligible
+            explicit invoice references automatically</label
+          >
+          <button
+            type="submit"
+            class="button primary"
+            [disabled]="working() || window === null || window < 0 || window > 365"
+          >
+            {{ working() ? 'Reconciling…' : 'Run reconciliation' }}
+          </button>
+        </form>
+      </section>
+    }
     @if (error()) {
       <p class="notice danger" role="alert">{{ error() }}</p>
     }
@@ -209,6 +221,7 @@ export class FinanceOverview {
   }
 
   async reconcile() {
+    if (!this.controls()?.length || this.working()) return;
     if (this.window == null || !Number.isInteger(this.window)) {
       this.error.set('Enter a whole number of days.');
       return;
@@ -225,7 +238,7 @@ export class FinanceOverview {
       this.request.clear();
       await this.router.navigate(['exceptions'], {
         relativeTo: this.route,
-        queryParams: { run: run.id },
+        queryParams: { run: run.id, view: 'current' },
       });
     } catch (error) {
       this.error.set(messageFor(error));

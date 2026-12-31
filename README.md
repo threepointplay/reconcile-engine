@@ -40,9 +40,11 @@ docker compose up --build --wait
 ## Reconciliation workflow
 
 1. Create a workspace and import invoices and payments. Preview each CSV, choose column mappings where needed and use the same source namespace for related exports.
-2. Run reconciliation. The engine can post eligible explicit references. Compare amount- and date-based candidates in the exception queue.
+2. Run reconciliation. The engine can post eligible explicit references. Open **Exceptions** for current balances and suggestions. Use **View** to inspect a past run.
 3. Preview and confirm a proposal with a recorded reason, or build a manual allocation group. Review invoice and payment balances separately.
-4. Import the next batch, inspect or reverse prior allocations from **Audit**, and export current balances and history.
+4. Inspect or reverse allocations from **Audit**. Use **Export current work** in Exceptions for a dated snapshot. **Export workspace** includes balances and history. A run report preserves the original evidence.
+
+**On the source branch**, current work refreshes after posting and reversal. If balances change during review, check the updated records and preview again. Dismissing a saved case leaves financial balances and source issues visible. [Current work, examples and verification](docs/phase-2/README.md)
 
 The workspace supports one-to-one, many-to-one, one-to-many and many-to-many allocations, with partial invoices and residual payments. Imported invoice amounts represent original totals. Exact reimports are deduplicated and a source conflict rejects the batch. [Financial rules and transactions](docs/v4-financial-model.md)
 

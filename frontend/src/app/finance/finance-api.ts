@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -69,6 +69,7 @@ export interface Settlement {
   reason: string;
   reversesId: string | null;
   reversedBy: string | null;
+  sourceExceptionId: string | null;
   createdAt: string;
   lines: PostedLine[];
 }
@@ -108,7 +109,7 @@ export interface MatchRun {
 }
 
 export interface Proposal {
-  id: string;
+  id: string | null;
   evidence: string;
   lines: AllocationLine[];
   decision: 'CONFIRM' | 'REJECT' | null;
@@ -116,12 +117,60 @@ export interface Proposal {
 
 export interface ExceptionCase {
   id: string;
-  runId: string;
+  runId: string | null;
+  sourceExceptionId?: string | null;
+  status?: string;
   category: string;
   message: string;
   reviewState: string;
   related: Balance[];
   proposals: Proposal[];
+}
+
+interface Counts {
+  total: number;
+  actionable: number;
+  blocked: number;
+  unassessed: number;
+  categories: Record<string, number>;
+}
+
+export interface CurrentWork {
+  version: number;
+  revision: number;
+  asOf: string;
+  imports: number;
+  reviews: number;
+  latestRunId: string | null;
+  endingRevision: number | null;
+  runCoverage: 'NO_RUN' | 'STALE' | 'LIMITED' | 'CURRENT';
+  assessment: 'EMPTY' | 'LIMITED' | 'ASSESSED';
+  windowDays: number;
+  counts: Counts;
+  progress: {
+    control: Control;
+    payments: Record<string, number>;
+    invoices: Record<string, number>;
+    counts: Counts;
+  }[];
+  conditions: ExceptionCase[];
+}
+
+export function balanceConflict(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status === 409 &&
+    ['STALE_PREVIEW', 'INSUFFICIENT_BALANCE', 'PROPOSAL_REVIEWED', 'REVIEW_CLOSED'].includes(
+      error.error?.code,
+    )
+  );
+}
+
+// One navigation within the workspace. Keep operator input and receipts out of URLs and storage.
+@Injectable({ providedIn: 'root' })
+export class AllocationContext {
+  draft?: { workspace: string; caseId: string; actor: string; reason: string };
+  receipt?: { workspace: string; settlement: Settlement; balances: BalancePreview };
 }
 
 export type ReviewAction = 'CONFIRM' | 'REJECT' | 'DISMISS';
@@ -199,6 +248,10 @@ export class FinanceApi {
     return firstValueFrom(this.http.get<Workspace>(this.url(id)));
   }
 
+  current(id: string) {
+    return firstValueFrom(this.http.get<CurrentWork>(this.url(id) + '/current-work'));
+  }
+
   controls(id: string) {
     return firstValueFrom(this.http.get<Control[]>(`${this.url(id)}/controls`));
   }
@@ -250,6 +303,10 @@ export class FinanceApi {
     );
   }
 
+  balances(id: string, ids: string[]) {
+    return firstValueFrom(this.http.post<Balance[]>(this.url(id) + '/allocations/balances', ids));
+  }
+
   preview(id: string, lines: AllocationLine[]) {
     return firstValueFrom(this.http.post<BalancePreview>(`${this.url(id)}/allocations/preview`, lines));
   }
@@ -261,10 +318,12 @@ export class FinanceApi {
     lines: AllocationLine[],
     actor: string,
     reason: string,
+    sourceExceptionId: string | null = null,
   ) {
     return firstValueFrom(
       this.http.post<Settlement>(`${this.url(id)}/allocations`, {
         requestId,
+        sourceExceptionId,
         expectedRevision,
         lines,
         actor,

@@ -1,13 +1,17 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { messageFor, Page } from '../shared/api';
 import { LabelPipe, MinorPipe, Pagination, Status } from '../shared/presentation';
 import {
   AdvisoryRank,
+  AllocationContext,
+  balanceConflict,
   BalancePreview,
+  CurrentWork,
   ExceptionCase,
   FinanceApi,
   MatchRun,
@@ -33,27 +37,83 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
   ],
   template: `
     <section class="panel" aria-labelledby="queue-heading">
-      <div class="panel-header"><h2 id="queue-heading">Exception queue</h2></div>
+      <div class="panel-header">
+        <h2 id="queue-heading">{{ run ? 'Historical cases' : 'Current work' }}</h2>
+        @if (!run) {
+          <a class="button" [href]="api.url(id) + '/current-work?download=true'" download
+            >Export current work</a
+          >
+        }
+      </div>
+      @if (receipt; as result) {
+        <div class="inset">
+          <p class="notice success" role="status">
+            Allocation committed. Balances below are from the time of posting.
+          </p>
+          <app-finance-lines [workspace]="id" [lines]="result.settlement.lines" />
+          <app-finance-changes [value]="result.balances" [committed]="true" />
+        </div>
+      }
+      @if (!run && current(); as snapshot) {
+        <div class="inset">
+          <p>
+            {{ snapshot.counts.actionable }} actionable · {{ snapshot.counts.blocked }} blocked ·
+            {{ snapshot.counts.unassessed }} unassessed · Updated {{ snapshot.asOf | date: 'medium' }}
+          </p>
+          @switch (snapshot.runCoverage) {
+            @case ('NO_RUN') {
+              <p>
+                No reconciliation run yet. Current suggestions use a {{ snapshot.windowDays }} day
+                window.
+              </p>
+            }
+            @case ('STALE') {
+              <p>Balances changed since the last run. Suggestions use current balances.</p>
+            }
+            @case ('LIMITED') {
+              <p>The last run could not assess every record.</p>
+            }
+          }
+          @if (snapshot.assessment === 'LIMITED') {
+            <p>Search was limited. Check unassessed records manually.</p>
+          }
+          @for (entry of snapshot.progress; track entry.control.currency) {
+            <p>
+              <a routerLink="../payments" [queryParams]="{ status: 'AVAILABLE' }"
+                >{{ entry.control.unapplied | minor: entry.control.currency }} unapplied</a
+              >
+              ·
+              <a routerLink="../invoices" [queryParams]="{ status: 'AVAILABLE' }"
+                >{{ entry.control.outstanding | minor: entry.control.currency }} outstanding</a
+              >
+              @if (!entry.control.valid) {
+                <strong>Balance check failed</strong>
+              }
+            </p>
+          }
+        </div>
+      }
       @if (runs(); as history) {
-        @if (history.items.length) {
-          <form class="inset finance-filters" (ngSubmit)="load(0)">
-            <label class="field"
-              >Reconciliation run
-              <select name="run" [ngModel]="run" (ngModelChange)="selectRun($event)">
-                @for (entry of history.items; track entry.id) {
-                  <option [value]="entry.id">
-                    {{ entry.createdAt | date: 'medium' }} · {{ entry.snapshot.exceptions }} cases
-                  </option>
-                }
-              </select>
-            </label>
-            <label class="field"
-              >Search exception or source ID<input
-                type="search"
-                name="search"
-                maxlength="256"
-                [(ngModel)]="search"
-            /></label>
+        <form class="inset finance-filters" (ngSubmit)="load(0)">
+          <label class="field"
+            >View
+            <select [disabled]="busy()" name="run" [ngModel]="run" (ngModelChange)="selectRun($event)">
+              <option value="">Current work</option>
+              @for (entry of history.items; track entry.id) {
+                <option [value]="entry.id">
+                  {{ entry.createdAt | date: 'medium' }} · {{ entry.snapshot.exceptions }} cases
+                </option>
+              }
+            </select>
+          </label>
+          <label class="field"
+            >Search exception or source ID<input
+              type="search"
+              name="search"
+              maxlength="256"
+              [(ngModel)]="search"
+          /></label>
+          @if (run) {
             <label class="field"
               >Review status<select name="state" [(ngModel)]="state">
                 <option value="">All cases</option>
@@ -63,56 +123,63 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
                 <option value="DISMISSED">Dismissed</option>
               </select></label
             >
-            <button type="submit" class="button">Apply filters</button>
-          </form>
-          @if (cases(); as queue) {
-            @if (queue.items.length) {
-              <div class="table-scroll">
-                <table>
-                  <thead>
+          }
+          <button type="submit" class="button" [disabled]="busy()">
+            {{ run ? 'Apply filters' : 'Refresh results' }}
+          </button>
+        </form>
+        @if (cases(); as queue) {
+          @if (queue.items.length) {
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Case</th>
+                    <th scope="col">Source records</th>
+                    <th scope="col">Proposals</th>
+                    <th scope="col">{{ run ? 'Recorded review' : 'Status' }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of queue.items; track item.id) {
                     <tr>
-                      <th scope="col">Case</th>
-                      <th scope="col">Source records</th>
-                      <th scope="col">Proposals</th>
-                      <th scope="col">Review</th>
+                      <th scope="row">
+                        <button
+                          type="button"
+                          class="button quiet compact"
+                          [attr.aria-pressed]="active()?.id === item.id"
+                          [disabled]="busy()"
+                          (click)="open(item)"
+                        >
+                          {{ item.category | label }}
+                        </button>
+                      </th>
+                      <td>{{ recordSummary(item) }}</td>
+                      <td>{{ item.proposals.length }}</td>
+                      <td><app-status [value]="item.status ?? item.reviewState" /></td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    @for (item of queue.items; track item.id) {
-                      <tr>
-                        <th scope="row">
-                          <button
-                            type="button"
-                            class="button quiet compact"
-                            [attr.aria-pressed]="active()?.id === item.id"
-                            [disabled]="busy()"
-                            (click)="open(item)"
-                          >
-                            {{ item.category | label }}
-                          </button>
-                        </th>
-                        <td>{{ recordSummary(item) }}</td>
-                        <td>{{ item.proposals.length }}</td>
-                        <td><app-status [value]="item.reviewState" /></td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <app-pagination
-                [page]="queue.page"
-                [size]="queue.size"
-                [total]="queue.total"
-                (pageChange)="load($event)"
-              />
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pagination
+              [page]="queue.page"
+              [size]="queue.size"
+              [total]="queue.total"
+              (pageChange)="load($event)"
+            />
+          } @else {
+            @if (!run && !search.trim()) {
+              <p class="inset hint">
+                No current payment or evidence issues. Check <a routerLink="../invoices">invoices</a> for
+                outstanding balances or <a routerLink="../imports">import records</a>.
+              </p>
             } @else {
               <p class="inset hint">No exceptions match these filters.</p>
             }
-          } @else if (!error()) {
-            <p class="inset hint" role="status">Loading exceptions…</p>
           }
-        } @else {
-          <p class="inset hint">Run reconciliation from the overview to build the queue.</p>
+        } @else if (!error()) {
+          <p class="inset hint" role="status">Loading exceptions…</p>
         }
       } @else if (!error()) {
         <p class="inset hint" role="status">Loading reconciliation history…</p>
@@ -123,13 +190,15 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
       <section class="panel" aria-labelledby="case-heading">
         <div class="panel-header">
           <h2 id="case-heading">{{ item.category | label }} details</h2>
-          <app-status [value]="item.reviewState" />
+          <app-status [value]="item.status ?? item.reviewState" />
         </div>
         <div class="inset form-stack">
           <p>{{ item.message }}</p>
           @if (item.related.length) {
             <details open>
-              <summary>Source records at the time of the run</summary>
+              <summary>
+                {{ run ? 'Source records at the time of the run' : 'Current source balances' }}
+              </summary>
               <div class="table-scroll">
                 <table>
                   <thead>
@@ -138,7 +207,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
                       <th scope="col">Type</th>
                       <th scope="col">Customer</th>
                       <th scope="col">Date</th>
-                      <th scope="col">Remaining at run</th>
+                      <th scope="col">{{ run ? 'Remaining at run' : 'Remaining now' }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -162,7 +231,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               </div>
             </details>
           }
-          @if (item.reviewState === 'OPEN') {
+          @if (!run && (item.reviewState === 'OPEN' || reason)) {
             <div class="field-grid">
               <label class="field"
                 >Operator ID<input maxlength="120" [(ngModel)]="actor" required
@@ -177,7 +246,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               </label>
             </div>
           }
-          @if (item.reviewState === 'OPEN' && item.proposals.length) {
+          @if (!run && item.reviewState === 'OPEN' && item.proposals.length) {
             <div class="finance-actions">
               <button
                 class="button"
@@ -214,7 +283,12 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               </div>
             }
           }
-          @for (candidate of item.proposals; track candidate.id; let index = $index) {
+          @if (!run && item.reviewState === 'CURRENT' && item.proposals.length) {
+            <p>
+              These are current suggestions. Check the remittance and use manual allocation to apply one.
+            </p>
+          }
+          @for (candidate of item.proposals; track candidate.id ?? $index; let index = $index) {
             <section class="finance-candidate" [attr.aria-label]="'Proposal ' + (index + 1)">
               <h3>Proposal {{ index + 1 }}</h3>
               <p>
@@ -224,7 +298,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
                 }
               </p>
               <app-finance-lines [workspace]="id" [lines]="candidate.lines" [records]="item.related" />
-              @if (item.reviewState === 'OPEN' && !candidate.decision) {
+              @if (!run && item.reviewState === 'OPEN' && !candidate.decision) {
                 <div class="finance-actions">
                   <button
                     class="button compact"
@@ -259,7 +333,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               }
             </section>
           }
-          @if (item.reviewState === 'OPEN') {
+          @if (!run && item.reviewState === 'OPEN') {
             <div class="finance-actions">
               <button
                 class="button"
@@ -269,8 +343,26 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               >
                 Dismiss case
               </button>
-              <a class="button" routerLink="../allocate">Enter manual allocation</a>
+              <span class="hint"
+                >Dismissal closes only this run’s case. Any remaining balance or source issue stays
+                visible.</span
+              >
             </div>
+          }
+          @if (!run && canAllocate(item)) {
+            <a
+              class="button"
+              routerLink="../allocate"
+              [queryParams]="{ case: item.id }"
+              (click)="remember(item)"
+              >Enter manual allocation</a
+            >
+          }
+          @if (!run && item.category.startsWith('IMPORT_')) {
+            <a routerLink="../imports">Check imports</a>
+            <a [href]="api.url(id) + '/imports/' + item.id + '/source'" download
+              >Download rejected file</a
+            >
           }
         </div>
       </section>
@@ -287,10 +379,14 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
   `,
 })
 export class FinanceExceptions {
-  private readonly api = inject(FinanceApi);
-  private readonly route = inject(ActivatedRoute);
-  private readonly key = new RequestKey();
   readonly id = workspaceId();
+  readonly api = inject(FinanceApi);
+  readonly current = signal<CurrentWork | null>(null);
+  private readonly context = inject(AllocationContext);
+  readonly receipt = this.context.receipt?.workspace === this.id ? this.context.receipt : undefined;
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly key = new RequestKey();
   readonly runs = signal<Page<MatchRun> | null>(null);
   readonly cases = signal<Page<ExceptionCase> | null>(null);
   readonly active = signal<ExceptionCase | null>(null);
@@ -308,45 +404,105 @@ export class FinanceExceptions {
   private query = 0;
 
   constructor() {
-    void this.initialize();
+    this.context.receipt = undefined;
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const selected = params.get('view') === 'current' ? null : params.get('run');
+      void this.initialize(selected);
+    });
   }
 
-  private async initialize() {
+  private async initialize(selected: string | null) {
+    const request = ++this.query;
+    this.run = selected ?? '';
+    this.active.set(null);
+    this.cases.set(null);
+    this.runs.set(null);
+    this.balancePreview.set(null);
+    this.current.set(null);
+    this.saved.set('');
+    this.error.set('');
+    this.search = '';
+    this.state = '';
     try {
       const history = await this.api.runs(this.id);
-      const selected = this.route.snapshot.queryParamMap.get('run');
       if (selected && !history.items.some((entry) => entry.id === selected)) {
         const historical = await this.api.getRun(this.id, selected);
         history.items.push(historical);
       }
+      if (request !== this.query) return;
       this.runs.set(history);
-      this.run = selected ?? history.items[0]?.id ?? '';
-      if (this.run) await this.load(0);
+      await this.load(0);
     } catch (error) {
-      this.error.set(messageFor(error));
+      if (request === this.query) this.error.set(messageFor(error));
     }
   }
 
   selectRun(run: string) {
-    this.run = run;
-    this.active.set(null);
-    this.saved.set('');
-    void this.load(0);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: run ? { run } : {} });
   }
 
   async load(page: number) {
     const request = ++this.query;
     const selected = this.active()?.id;
+    this.active.set(null);
+    this.balancePreview.set(null);
+    this.advice.set(null);
+    this.current.set(null);
     this.cases.set(null);
     this.error.set('');
     try {
-      const data = await this.api.exceptions(this.id, this.run, this.state, this.search, page);
+      let data: Page<ExceptionCase>;
+      if (this.run) {
+        data = await this.api.exceptions(this.id, this.run, this.state, this.search, page);
+      } else {
+        const snapshot = await this.api.current(this.id);
+        if (request !== this.query) return;
+        this.current.set(snapshot);
+        const query = this.search.trim().toLowerCase();
+        const matches = snapshot.conditions.filter((item) =>
+          [
+            item.category,
+            item.category.replaceAll('_', ' '),
+            item.message,
+            ...item.related.map((r) => r.sourceId),
+          ].some((text) => text.toLowerCase().includes(query)),
+        );
+        const size = 20;
+        page = Math.min(page, Math.max(0, Math.ceil(matches.length / size) - 1));
+        data = {
+          items: matches.slice(page * size, (page + 1) * size),
+          page,
+          size,
+          total: matches.length,
+        };
+      }
       if (request !== this.query) return;
       this.cases.set(data);
       this.active.set(data.items.find((entry) => entry.id === selected) ?? null);
     } catch (error) {
       if (request === this.query) this.error.set(messageFor(error));
     }
+  }
+
+  canAllocate(item: ExceptionCase) {
+    return item.related.some((record) => record.kind === 'payment' && record.remainingMinor !== '0');
+  }
+
+  remember(item: ExceptionCase) {
+    this.context.draft = { workspace: this.id, caseId: item.id, actor: this.actor, reason: this.reason };
+  }
+
+  private async recover(error: unknown) {
+    if (!balanceConflict(error)) {
+      this.error.set(messageFor(error));
+      return;
+    }
+    this.balancePreview.set(null);
+    await this.load(this.cases()?.page ?? 0);
+    if (!this.error())
+      this.error.set(
+        'The balances or review changed. Check the updated records and preview again before confirming.',
+      );
   }
 
   open(item: ExceptionCase) {
@@ -366,12 +522,12 @@ export class FinanceExceptions {
 
   async requestAdvice() {
     const item = this.active();
-    if (!item) return;
+    if (!item?.sourceExceptionId) return;
     this.advising.set(true);
     this.advice.set(null);
     this.error.set('');
     try {
-      const result = await this.api.advice(this.id, item.id);
+      const result = await this.api.advice(this.id, item.sourceExceptionId);
       if (this.active()?.id === item.id) this.advice.set(result);
     } catch (error) {
       this.error.set(messageFor(error));
@@ -393,15 +549,22 @@ export class FinanceExceptions {
   }
 
   async preview(candidate: Proposal) {
+    if (!candidate.id || this.busy() || this.run) return;
     const active = this.active()?.id;
     this.balancePreview.set(null);
     this.busy.set(true);
     this.error.set('');
     try {
       const value = await this.api.preview(this.id, candidate.lines);
+      if (value.revision !== this.current()?.revision) {
+        await this.load(this.cases()?.page ?? 0);
+        if (!this.error())
+          this.error.set('Balances changed. Check the updated records and preview again.');
+        return;
+      }
       if (this.active()?.id === active) this.balancePreview.set({ proposalId: candidate.id, value });
     } catch (error) {
-      this.error.set(messageFor(error));
+      await this.recover(error);
     } finally {
       this.busy.set(false);
     }
@@ -409,7 +572,7 @@ export class FinanceExceptions {
 
   async review(action: ReviewAction, candidate: Proposal | null) {
     const item = this.active();
-    if (!item || !this.canReview()) return;
+    if (!item?.sourceExceptionId || item.reviewState !== 'OPEN' || this.run || !this.canReview()) return;
     const preview = this.balancePreview();
     if (action === 'CONFIRM' && (!preview || preview.proposalId !== candidate?.id)) return;
     const command: ReviewCommand = {
@@ -423,7 +586,12 @@ export class FinanceExceptions {
     this.error.set('');
     this.saved.set('');
     try {
-      await this.api.review(this.id, item.id, this.key.for([item.id, command]), command);
+      await this.api.review(
+        this.id,
+        item.sourceExceptionId,
+        this.key.for([item.sourceExceptionId, command]),
+        command,
+      );
       this.key.clear();
       this.balancePreview.set(null);
       this.advice.set(null);
@@ -435,7 +603,7 @@ export class FinanceExceptions {
           : 'Review decision recorded.',
       );
     } catch (error) {
-      this.error.set(messageFor(error));
+      await this.recover(error);
     } finally {
       this.busy.set(false);
     }

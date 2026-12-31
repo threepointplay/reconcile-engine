@@ -100,7 +100,7 @@ class FinanceController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
         store.workspace(workspace, false);
-        if (!Set.of("", "OUTSTANDING", "UNAPPLIED", "PARTIAL", "SETTLED", "ALLOCATED")
+        if (!Set.of("", "AVAILABLE", "OUTSTANDING", "UNAPPLIED", "PARTIAL", "SETTLED", "ALLOCATED")
                 .contains(status)) {
             throw ApiException.invalid("INVALID_STATUS", "Choose a supported financial status.");
         }
@@ -179,6 +179,15 @@ class FinanceController {
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> ApiException.missing("Import batch"));
+    }
+
+    @PostMapping("/{workspace}/allocations/balances")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    List<Balance> selectedBalances(
+            @PathVariable UUID workspace,
+            @RequestBody @Size(min = 1, max = 400) List<UUID> records) {
+        store.workspace(workspace, false);
+        return store.balances(workspace, records.toArray(UUID[]::new));
     }
 
     @PostMapping("/{workspace}/allocations/preview")
