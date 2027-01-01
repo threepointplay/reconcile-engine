@@ -18,8 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -31,36 +30,63 @@ import tools.jackson.databind.JsonNode;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class RunQueries {
 
-    private final RunRepository runs;
+    private static final RowMapper<Run> OVERVIEW =
+            (row, index) -> {
+                var finished = row.getTimestamp("finished_at");
+                return new Run(
+                        row.getObject("id", UUID.class),
+                        row.getObject("job_id", UUID.class),
+                        JobStatus.valueOf(row.getString("status")),
+                        row.getInt("attempt"),
+                        row.getTimestamp("created_at").toInstant(),
+                        finished == null ? null : finished.toInstant(),
+                        row.getInt("review_window_days"),
+                        row.getBoolean("ai_enabled"),
+                        row.getString("error_code"),
+                        row.getString("error_message"));
+            };
     private final JdbcClient jdbc;
     private final DatabaseJson json;
 
-    public RunQueries(RunRepository runs, JdbcClient jdbc, DatabaseJson json) {
-        this.runs = runs;
+    public RunQueries(JdbcClient jdbc, DatabaseJson json) {
         this.jdbc = jdbc;
         this.json = json;
     }
 
     public PageResult<Run> list(JobStatus status, int page, int size) {
-        PageRequest paging =
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        var result = status == null ? runs.findAll(paging) : runs.findByStatus(status, paging);
-        return new PageResult<>(
-                result.map(RunOverview::response).getContent(),
-                page,
-                size,
-                result.getTotalElements());
+        String filter = " FROM run_overview WHERE status = coalesce(cast(:status as text), status)";
+        String value = status == null ? null : status.name();
+        var rows =
+                jdbc.sql(
+                                "SELECT *"
+                                        + filter
+                                        + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                        .param("status", value)
+                        .param("limit", size)
+                        .param("offset", (long) page * size)
+                        .query(OVERVIEW)
+                        .list();
+        long count =
+                jdbc.sql("SELECT count(*)" + filter)
+                        .param("status", value)
+                        .query(Long.class)
+                        .single();
+        return new PageResult<>(rows, page, size, count);
     }
 
     public Run required(UUID runId) {
-        return runs.findById(runId)
-                .map(RunOverview::response)
+        return jdbc.sql("SELECT * FROM run_overview WHERE id = :id")
+                .param("id", runId)
+                .query(OVERVIEW)
+                .optional()
                 .orElseThrow(() -> ApiException.missing("Run"));
     }
 
     public Run job(UUID jobId) {
-        return runs.findByJobId(jobId)
-                .map(RunOverview::response)
+        return jdbc.sql("SELECT * FROM run_overview WHERE job_id = :id")
+                .param("id", jobId)
+                .query(OVERVIEW)
+                .optional()
                 .orElseThrow(() -> ApiException.missing("Job"));
     }
 

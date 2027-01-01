@@ -5,7 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>4.2.0-rc.1</Version>
+    <Version>4.2.0-rc.2</Version>
     <AssemblyName>Clerklet</AssemblyName>
     <RootNamespace>ReconcileEngine</RootNamespace>
     <Product>Clerklet</Product>
@@ -20,7 +20,5 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../ReconcileEngine/AiSettings.cs" Link="AiSettings.cs" />
-    <Compile Include="../ReconcileEngine/AiSettingsForm.cs" Link="AiSettingsForm.cs" />
-    <Compile Include="../ReconcileEngine/AiConnection.cs" Link="AiConnection.cs" />
   </ItemGroup>
 </Project>

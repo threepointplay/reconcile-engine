@@ -21,7 +21,60 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
     public string Address => $"http://127.0.0.1:{active.Port}/";
     public bool Healthy => backend is { HasExited: false } && processor is { HasExited: false }
         && database is { HasExited: false };
-    public event Action? SettingsRequested;
+    public event Action<DesktopRequest>? Requested;
+    public event Action<string>? Stage;
+    private readonly string bridge = Secret();
+    private TaskCompletionSource<bool>? gate;
+    private Process? previousBackend;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public record DesktopRequest(string Id, string Action, JsonElement Data);
+    // Scope the browser capability to this Windows profile, launch and database origin.
+    private string Session(int port) => Convert.ToHexString(HMACSHA256.HashData(
+        Convert.FromHexString(keys.App), Encoding.UTF8.GetBytes($"desktop/{instance}/{port}")));
+    public string BrowserLink => Address + "#clerklet=" + Session(active.Port);
+
+    private void Receive(string line)
+    {
+        var prefix = "clerklet " + bridge + " ";
+        if (!line.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            if (line.Contains("ERROR") || line.Contains("Exception")) files.Log($"java: {Diagnostic(line)}");
+            return;
+        }
+        var payload = line[prefix.Length..];
+        if (payload is "busy" or "paused")
+        {
+            gate?.TrySetResult(payload == "paused");
+            return;
+        }
+        try
+        {
+            var request = JsonSerializer.Deserialize<DesktopRequest>(Convert.FromBase64String(payload), Json);
+            if (request != null) Requested?.Invoke(request);
+        }
+        catch (Exception e) { files.Log($"Desktop request: {e.GetType().Name}"); }
+    }
+
+    public void Reply(DesktopRequest request, object result)
+    {
+        var message = JsonSerializer.SerializeToUtf8Bytes(new { request.Id, result }, Json);
+        (previousBackend ?? backend)!.StandardInput.WriteLine(Convert.ToBase64String(message));
+    }
+
+    public async Task<bool> PauseAsync()
+    {
+        gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        backend!.StandardInput.WriteLine("pause");
+        try { return await gate.Task.WaitAsync(TimeSpan.FromSeconds(8)); }
+        catch (TimeoutException)
+        {
+            Resume();
+            return false;
+        }
+    }
+
+    public void Resume() => backend!.StandardInput.WriteLine("resume");
 
     private static int AvailablePort(int preferred = 0)
     {
@@ -63,8 +116,7 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
         child.OutputDataReceived += (_, e) =>
         {
             if (e.Data is not string line) return;
-            if (line == "settings " + instance) SettingsRequested?.Invoke();
-            else if (output != null) output(line);
+            if (output != null) output(line);
             else if (line.Contains("ERROR") || line.Contains("Exception"))
                 files.Log($"{nameOnly}: {Diagnostic(line)}");
         };
@@ -87,7 +139,9 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
 
     public async Task OpenAsync(CancellationToken cancel)
     {
+        Stage?.Invoke("Preparing local storage");
         await OpenDatabaseAsync(cancel);
+        Stage?.Invoke("Getting your workspace ready");
         var port = AvailablePort();
         processor = Start(@"python\python.exe", ["-I", "-B", "-m", "processor"], new()
         {
@@ -95,12 +149,13 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
             ["CLERKLET_PROCESSOR_PORT"] = port.ToString(),
         });
         ApplyAdvice(Advice());
-        await LaunchBackendAsync(active, port, cancel);
+        backend = await LaunchBackendAsync(active, port, cancel);
+        Stage?.Invoke("Opening Clerklet");
     }
 
     private int processorPort;
 
-    private async Task LaunchBackendAsync(Active target, int port, CancellationToken cancel)
+    private async Task<Process> LaunchBackendAsync(Active target, int port, CancellationToken cancel)
     {
         processorPort = port;
         var origin = $"http://127.0.0.1:{target.Port}/";
@@ -118,6 +173,9 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
                 ["CLERKLET_UI"] = ui,
                 ["CLERKLET_PROCESSOR_KEY"] = processorKey,
                 ["CLERKLET_INSTANCE"] = instance,
+                ["CLERKLET_BRIDGE"] = bridge,
+                ["CLERKLET_SESSION"] = Session(target.Port),
+                ["CLERKLET_STAGED"] = (target != active).ToString(),
         };
         var config = Path.Combine(files.Runtime, "sharing.txt");
         if (File.Exists(config))
@@ -136,32 +194,41 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
                 files.Log("Sharing configuration unavailable");
             }
         }
-        backend = Start(@"java\bin\java.exe",
+        var server = Start(@"java\bin\java.exe",
             ["-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx512m", "-jar", Path.Combine(files.Runtime, "workspace.jar")],
-            environment);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        deadline.CancelAfter(TimeSpan.FromSeconds(110));
-        files.Log("Waiting for the workspace");
-        while (Healthy)
+            environment, Receive);
+        try
         {
-            try
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            deadline.CancelAfter(TimeSpan.FromSeconds(110));
+            files.Log("Waiting for the workspace");
+            while (!server.HasExited && !processor!.HasExited && !database!.HasExited)
             {
-                using var check = new HttpRequestMessage(HttpMethod.Get, service + "/health");
-                check.Headers.Authorization = new("Bearer", processorKey);
-                using var health = await http.SendAsync(check, deadline.Token);
-                if (health.IsSuccessStatusCode &&
-                    await ReadyAsync(origin + "api/v4/workspaces/recent?page=0", "application/json", deadline.Token) &&
-                    await ReadyAsync(origin, "text/html", deadline.Token) && Healthy)
+                try
                 {
-                    files.Log($"Ready on port {target.Port}");
-                    return;
+                    using var check = new HttpRequestMessage(HttpMethod.Get, service + "/health");
+                    check.Headers.Authorization = new("Bearer", processorKey);
+                    using var health = await http.SendAsync(check, deadline.Token);
+                    if (health.IsSuccessStatusCode &&
+                        await ReadyAsync(origin + "api/v4/workspaces/recent?page=0", "application/json", deadline.Token) &&
+                        await ReadyAsync(origin, "text/html", deadline.Token) && !server.HasExited)
+                    {
+                        files.Log($"Ready on port {target.Port}");
+                        return server;
+                    }
                 }
+                catch (HttpRequestException) { /* The listeners are still starting. */ }
+                catch (TaskCanceledException) when (!deadline.IsCancellationRequested) { }
+                await Task.Delay(350, deadline.Token);
             }
-            catch (HttpRequestException) { /* The listeners are still starting. */ }
-            catch (TaskCanceledException) when (!deadline.IsCancellationRequested) { }
-            await Task.Delay(350, deadline.Token);
+            throw new IOException("A local component stopped.");
         }
-        throw new IOException("A local component stopped.");
+        catch
+        {
+            if (!server.HasExited) server.Kill();
+            server.Dispose();
+            throw;
+        }
     }
 
     private async Task<bool> ReadyAsync(string url, string type, CancellationToken cancel)
@@ -203,16 +270,28 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
         processor.StandardInput.Flush();
     }
 
-    private async Task CloseBackendAsync()
+    private static async Task CloseBackendAsync(Process? server)
     {
-        if (backend is { HasExited: false })
+        if (server == null) return;
+        using (server)
         {
-            backend.StandardInput.Close();
+            if (server.HasExited) return;
+            server.StandardInput.Close();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-            await backend.WaitForExitAsync(timeout.Token);
+            try { await server.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!server.HasExited) server.Kill();
+                throw;
+            }
         }
-        backend?.Dispose();
-        backend = null;
+    }
+
+    public async Task FinishSwitchAsync()
+    {
+        var old = previousBackend;
+        previousBackend = null;
+        await CloseBackendAsync(old);
     }
 
     public async Task StopAsync()
@@ -220,7 +299,9 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
         files.Log("Closing");
         try
         {
-            await CloseBackendAsync();
+            await FinishSwitchAsync();
+            await CloseBackendAsync(backend);
+            backend = null;
         }
         finally
         {

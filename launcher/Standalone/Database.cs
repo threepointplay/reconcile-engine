@@ -13,7 +13,7 @@ internal sealed partial class Services
     private const int Schema = 8;
     private record Keys(string Admin, string App);
     private record Active(string Name, int Port);
-    private record Manifest(int Schema, string Digest);
+    internal record Manifest(int Schema, string Digest, DateTimeOffset? Created = null);
     private Keys keys = null!;
     private Active active = null!;
     private int dbPort;
@@ -143,6 +143,7 @@ internal sealed partial class Services
             throw new InvalidDataException("Choose a backup file outside the live data directory.");
         var dump = Guid.NewGuid().ToString("N") + ".dump";
         var path = Path.Combine(files.Root, dump);
+        var created = DateTimeOffset.UtcNow;
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -153,7 +154,7 @@ internal sealed partial class Services
             {
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream));
                 using (var header = archive.CreateEntry("Clerklet.json").Open())
-                    JsonSerializer.Serialize(header, new Manifest(version, hash));
+                    JsonSerializer.Serialize(header, new Manifest(version, hash, created));
                 stream.Position = 0;
                 using var content = archive.CreateEntry("work.dump", CompressionLevel.NoCompression).Open();
                 await stream.CopyToAsync(content);
@@ -168,7 +169,36 @@ internal sealed partial class Services
         }
     }
 
-    public async Task RestoreAsync(string source)
+    public static Manifest Inspect(string source)
+    {
+        using var archive = ZipFile.OpenRead(source);
+        return Inspect(archive);
+    }
+
+    private static Manifest Inspect(ZipArchive archive)
+    {
+        var header = archive.GetEntry("Clerklet.json") ?? throw new InvalidDataException();
+        if (header.Length > 1024 || archive.GetEntry("work.dump") == null) throw new InvalidDataException();
+        using var metadata = header.Open();
+        var manifest = JsonSerializer.Deserialize<Manifest>(metadata);
+        if (manifest == null || manifest.Schema is < 1 or > Schema) throw new InvalidDataException();
+        return manifest;
+    }
+
+    public sealed class BusyException : Exception;
+
+    public async Task RestoreAsync(string source, Manifest? expected = null)
+    {
+        if (!await PauseAsync()) throw new BusyException();
+        try { await ReplaceAsync(source, expected); }
+        catch
+        {
+            Resume();
+            throw;
+        }
+    }
+
+    private async Task ReplaceAsync(string source, Manifest? expected)
     {
         var dump = Guid.NewGuid().ToString("N") + ".dump";
         var path = Path.Combine(files.Root, dump);
@@ -176,11 +206,8 @@ internal sealed partial class Services
         try
         {
             using var archive = ZipFile.OpenRead(source);
-            var header = archive.GetEntry("Clerklet.json") ?? throw new InvalidDataException();
-            if (header.Length > 1024) throw new InvalidDataException();
-            using var metadata = header.Open();
-            var manifest = JsonSerializer.Deserialize<Manifest>(metadata);
-            if (manifest == null || manifest.Schema is < 1 or > Schema) throw new InvalidDataException();
+            var manifest = Inspect(archive);
+            if (expected != null && expected != manifest) throw new InvalidDataException();
             using var content = (archive.GetEntry("work.dump") ?? throw new InvalidDataException()).Open();
             await using (var stream = File.Create(path))
             {
@@ -197,21 +224,23 @@ internal sealed partial class Services
         }
         finally { File.Delete(path); }
 
-        // A new origin keeps a tab with pre-restore balances off the replacement database.
-        await CloseBackendAsync();
+        // Keep the paused server until the browser receives the new origin.
+        // The candidate cannot accept writes before selection is committed.
+        var next = await LaunchBackendAsync(candidate, processorPort, CancellationToken.None);
         try
         {
-            await LaunchBackendAsync(candidate, processorPort, CancellationToken.None);
             files.Write("Previous.json", active);
             files.Write("Current.json", candidate);
-            active = candidate;
-            files.Log("Restored and verified");
         }
         catch
         {
-            await CloseBackendAsync();
-            await LaunchBackendAsync(active, processorPort, CancellationToken.None);
+            await CloseBackendAsync(next);
             throw;
         }
+        previousBackend = backend;
+        backend = next;
+        active = candidate;
+        Resume();
+        files.Log("Restored and verified");
     }
 }

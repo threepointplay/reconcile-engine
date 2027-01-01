@@ -83,7 +83,7 @@ The AI-disabled run, the run configured with an unreachable provider, and the bo
 
 ## Dependency decisions
 
-Java 21 is the application compilation and runtime target. Spring Boot 4.1 manages the application, Hibernate, Flyway, PostgreSQL JDBC, and test dependencies. springdoc 3.x supplies Swagger and OpenAPI. PostgreSQL 17 is the transactional target used by Compose and the real database integration tests. [Spring Boot 4.1.3](https://spring.io/blog/2026/11/20/spring-boot-4-1-3-available-now/) · [springdoc compatibility](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot).
+Java 21 is the application compilation and runtime target. Spring Boot 4.1 manages the application, Spring JDBC, Flyway, PostgreSQL JDBC, and test dependencies. springdoc 3.x supplies Swagger and OpenAPI. PostgreSQL 17 is the transactional target used by Compose and the real database integration tests. [Spring Boot 4.1.3](https://spring.io/blog/2026/11/20/spring-boot-4-1-3-available-now/) · [springdoc compatibility](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot).
 
 Java uses Apache Commons CSV to read the submitted records for candidate verification. ICU4J 73.2 supplies Unicode 15.0 case folding to match the Python 3.12 processor.
 

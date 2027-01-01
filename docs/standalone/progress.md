@@ -49,3 +49,9 @@ In progress: profile the isolated RC1 startup and implement supervisor coordinat
 V8 adds an archive flag. Conditional row updates share the posting lock and reject stale names, states and revisions. Sample remains separate. Browser directory includes Rename, Archive and Unarchive. Maven ran 56 tests with no failures or skips including the new directory regression, and the production frontend built. Browser exercise is pending.
 
 RC1 profile on disposable data measured 17.2 s repeat startup, of which 16.2 s was in the workspace wait. Hibernate on the sole read-only V3 view took about 5 s. Deferred boot still took roughly 17 s. Next measure a focused change to read the same view using the surrounding Spring JDBC code and verify the desktop bridge.
+
+## RC2 supervisor checkpoint
+
+Directory commit 7c807c65. The same run_overview view now uses Spring JDBC in RunQueries, avoiding initialization of an ORM for three reads. Maven verify passed 56/56 with PostgreSQL and offline mock. Desktop session capability and gate, staged restore to a new origin, protected settings, startup indication, hide/tray fallback, and bounded Windows end-session handling implemented. Launcher build passed with warnings treated as errors. Native services passed 16/16 on the test runtime, including rejection of unauthorized commands and paused writes, unchanged restored export, protected settings and restart.
+
+Next wire browser UX to these capabilities, then exercise the actual packaged EXE. Native forms, full browser exchange and Windows session messages still need qualification.

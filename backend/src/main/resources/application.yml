@@ -12,10 +12,6 @@ spring:
     url: ${RECONCILE_DB_URL:jdbc:postgresql://localhost:5432/reconcile}
     username: ${RECONCILE_DB_USER:reconcile}
     password: ${RECONCILE_DB_PASSWORD:}
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: none
   servlet:
     multipart:
       max-file-size: 2097152B

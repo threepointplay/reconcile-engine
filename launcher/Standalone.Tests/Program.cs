@@ -29,6 +29,14 @@ try
             && (await browser.SendAsync(host)).StatusCode == HttpStatusCode.Forbidden
             && (await browser.PostAsync(demo, null)).StatusCode == HttpStatusCode.Forbidden, "Browser boundary");
         browser.DefaultRequestHeaders.Add("Origin", address.TrimEnd('/'));
+        var quit = address + "api/desktop/quit";
+        using var forged = new HttpRequestMessage(HttpMethod.Post, quit);
+        forged.Headers.Add("X-Clerklet-Session", "invalid");
+        Check(!(await browser.PostAsync(quit,null)).IsSuccessStatusCode
+            && !(await browser.SendAsync(forged)).IsSuccessStatusCode, "Privileged operations require the launch capability");
+        Check(await app.PauseAsync() && (await browser.PostAsync(demo, null)).StatusCode == HttpStatusCode.Conflict,
+            "Paused backend rejects new writes");
+        app.Resume();
         (await browser.PostAsync(demo, null)).EnsureSuccessStatusCode();
         before = await browser.GetByteArrayAsync(address + export);
         Check(before.Length > 1000, "Synthetic financial evidence");
@@ -71,6 +79,7 @@ try
         (await browser.PostAsJsonAsync(address + workspaces, new { requestId = extra, name = "After backup" }))
             .EnsureSuccessStatusCode();
         await app.RestoreAsync(backup);
+        await app.FinishSwitchAsync();
         browser.DefaultRequestHeaders.Clear();
         Check(address != app.Address && Enumerable.SequenceEqual(before, await browser.GetByteArrayAsync(app.Address + export)),
             "Restored complete JSONL byte for byte on a new origin");
