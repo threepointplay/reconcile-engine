@@ -1,7 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { firstValueFrom, retry, timeout, timer } from 'rxjs';
 
 import { messageFor, Page } from '../shared/api';
 import { Pagination } from '../shared/presentation';
@@ -105,14 +108,21 @@ import {
         }
       </div>
     } @else if (!error()) {
-      <p role="status">Opening your workspaces…</p>
+      <section class="intro" role="status">
+        <img src="clerklet.svg" width="58" height="58" alt="" />
+        <p>Getting Clerklet ready…</p>
+      </section>
     }
     @if (error()) {
       <p class="notice danger" role="alert">{{ error() }}</p>
+      @if (!workspaces()) {
+        <button type="button" class="button primary" (click)="reload(0)">Try again</button>
+      }
     }
   `,
 })
 export class WorkspaceDirectory {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly api = inject(FinanceApi);
   private readonly router = inject(Router);
   private readonly key = new RequestKey();
@@ -136,8 +146,28 @@ export class WorkspaceDirectory {
   }
 
   async reload(page: number) {
+    this.error.set('');
+    const opening = !this.workspaces();
     try {
-      const data = await this.api.workspaces(page);
+      const request = this.api.workspaces(page);
+      // The static page can load before Spring accepts database-backed requests.
+      const ready = opening
+        ? request.pipe(
+            retry({
+              delay: (error, attempt) => {
+                if (
+                  !(error instanceof HttpErrorResponse) ||
+                  ![0, 502, 503, 504].includes(error.status)
+                ) {
+                  throw error;
+                }
+                return timer(Math.min(500 * 2 ** (attempt - 1), 3000));
+              },
+            }),
+            timeout(90_000),
+          )
+        : request;
+      const data = await firstValueFrom(ready.pipe(takeUntilDestroyed(this.destroyRef)));
       if (page === 0 && data.total) {
         const id = preference('last');
         let last: Workspace | undefined = data.items.find((i) => !i.sample && i.id === id);
@@ -154,7 +184,12 @@ export class WorkspaceDirectory {
       }
       this.workspaces.set(data);
     } catch (error) {
-      this.error.set(messageFor(error));
+      if (this.destroyRef.destroyed) return;
+      this.error.set(
+        opening && !(error instanceof HttpErrorResponse && error.error?.detail)
+          ? 'Clerklet couldn’t load your workspaces. Check that the local application is running. If this continues, check the startup logs before restarting.'
+          : messageFor(error),
+      );
     }
   }
 

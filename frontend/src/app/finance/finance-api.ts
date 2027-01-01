@@ -307,9 +307,7 @@ export class FinanceApi {
   }
 
   workspaces(page = 0) {
-    return firstValueFrom(
-      this.http.get<Page<RecentWorkspace>>(this.base + '/recent', { params: { page } }),
-    );
+    return this.http.get<Page<RecentWorkspace>>(this.base + '/recent', { params: { page } });
   }
 
   create(requestId: string, name: string) {
