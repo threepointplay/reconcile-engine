@@ -57,8 +57,8 @@ class FinanceController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int size) {
         return store.page(
-                "SELECT * FROM reconciliation_workspace",
-                "SELECT count(*) FROM reconciliation_workspace",
+                "SELECT * FROM reconciliation_workspace WHERE NOT archived",
+                "SELECT count(*) FROM reconciliation_workspace WHERE NOT archived",
                 "created_at DESC, id",
                 page,
                 size,
@@ -75,7 +75,10 @@ class FinanceController {
 
     @GetMapping("/recent")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    PageResult<RecentWorkspace> recent(@RequestParam(defaultValue = "0") @Min(0) int page) {
+    PageResult<RecentWorkspace> recent(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "false") boolean archived) {
+        String condition = archived ? " WHERE archived" : " WHERE NOT archived";
         return store.page(
                 """
 SELECT w.*, greatest(w.created_at,
@@ -85,8 +88,9 @@ SELECT w.*, greatest(w.created_at,
 (SELECT max(created_at) FROM workspace_payment_review WHERE workspace_id=w.id),
 (SELECT max(created_at) FROM workspace_review WHERE workspace_id=w.id)) AS last_activity
 FROM reconciliation_workspace w
-""",
-                "SELECT count(*) FROM reconciliation_workspace",
+"""
+                        + condition,
+                "SELECT count(*) FROM reconciliation_workspace" + condition,
                 "last_activity DESC, id",
                 page,
                 25,
@@ -100,6 +104,45 @@ FROM reconciliation_workspace w
                             row.getTimestamp("last_activity").toInstant(),
                             DemoWorkspace.ID.equals(w.id()));
                 });
+    }
+
+    enum DirectoryAction {
+        RENAME,
+        ARCHIVE,
+        UNARCHIVE
+    }
+
+    record DirectoryChange(
+            DirectoryAction action, String expectedName, Long revision, String name) {}
+
+    @PostMapping("/{workspace}/directory")
+    @Transactional
+    void manage(@PathVariable UUID workspace, @RequestBody DirectoryChange change) {
+        if (DemoWorkspace.ID.equals(workspace) || change.action() == null) {
+            throw ApiException.invalid("INVALID_CHANGE", "Choose one of your own workspaces.");
+        }
+        String name =
+                change.action() == DirectoryAction.RENAME
+                        ? AllocationService.required(change.name(), 120, "Workspace name")
+                        : change.expectedName();
+        // UPDATE takes the same row lock as posting and imports. Recheck the state
+        // shown at confirmation without changing the financial revision.
+        int updated =
+                store.jdbc.update(
+                        """
+                UPDATE reconciliation_workspace SET name = ?, archived = ?
+                WHERE id = ? AND name = ? AND revision = ? AND archived = ?
+                """,
+                        name,
+                        change.action() == DirectoryAction.ARCHIVE,
+                        workspace,
+                        change.expectedName(),
+                        change.revision(),
+                        change.action() == DirectoryAction.UNARCHIVE);
+        if (updated != 1) {
+            throw ApiException.conflict(
+                    "WORKSPACE_CHANGED", "This workspace changed. Refresh the list and try again.");
+        }
     }
 
     @PostMapping

@@ -182,7 +182,7 @@ def assemble(bundle: Path) -> None:
         != "e91d8d38fe7af1e13ddde5c65d6c0cdd62d68fe091e9003464f5b45c422fb683"
     ):
         raise ValueError("Unexpected Corretto archive")
-    if len(list((ROOT / "backend/src/main/resources/db/migration").glob("V*.sql"))) != 7:
+    if len(list((ROOT / "backend/src/main/resources/db/migration").glob("V*.sql"))) != 8:
         raise ValueError("Update and test the launcher's pre-upgrade schema check")
     bundle.mkdir(parents=True)
     runtime = bundle / "runtime"

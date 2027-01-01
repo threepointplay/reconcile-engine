@@ -306,8 +306,21 @@ export class FinanceApi {
     return `${this.base}/${id}`;
   }
 
-  workspaces(page = 0) {
-    return this.http.get<Page<RecentWorkspace>>(this.base + '/recent', { params: { page } });
+  workspaces(page = 0, archived = false) {
+    return this.http.get<Page<RecentWorkspace>>(this.base + '/recent', {
+      params: archived ? { page, archived } : { page },
+    });
+  }
+
+  manage(item: Workspace, action: 'RENAME' | 'ARCHIVE' | 'UNARCHIVE', name?: string) {
+    return firstValueFrom(
+      this.http.post<void>(this.url(item.id) + '/directory', {
+        action,
+        expectedName: item.name,
+        revision: item.revision,
+        name,
+      }),
+    );
   }
 
   create(requestId: string, name: string) {

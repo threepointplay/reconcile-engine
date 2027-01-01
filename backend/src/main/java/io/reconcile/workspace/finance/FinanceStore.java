@@ -49,7 +49,7 @@ class FinanceStore {
     Workspace workspace(UUID id, boolean lock) {
         return jdbc
                 .query(
-                        "SELECT * FROM reconciliation_workspace WHERE id = ?"
+                        "SELECT * FROM reconciliation_workspace WHERE id = ? AND NOT archived"
                                 + (lock ? " FOR UPDATE" : ""),
                         FinanceStore::workspace,
                         id)

@@ -532,6 +532,55 @@ class WorkspaceIntegrationTest {
         assertThat(work(w).at("/progress/0/control")).isEqualTo(initial.at("/progress/0/control"));
     }
 
+    @Test
+    void directoryChangesRespectFinancialHistoryAndStaleViews() throws Exception {
+        String other = persistentWorkspace();
+        String path = persistentWorkspace();
+        v4Fixtures(path);
+        var before = work(path);
+        var revision = before.path("revision").asLong();
+        var edit = path + "/directory";
+        var rename =
+                """
+                {"action":"RENAME","expectedName":"Test workspace","revision":%d,"name":"January"}
+                """
+                        .formatted(revision);
+        mvc.perform(post(edit).contentType(MediaType.APPLICATION_JSON).content(rename))
+                .andExpect(status().isOk());
+        mvc.perform(post(edit).contentType(MediaType.APPLICATION_JSON).content(rename))
+                .andExpect(status().isConflict());
+        var archive =
+                """
+                {"action":"ARCHIVE","expectedName":"January","revision":%d}
+                """;
+        mvc.perform(
+                        post(edit)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(archive.formatted(0)))
+                .andExpect(status().isConflict());
+        mvc.perform(
+                        post(edit)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(archive.formatted(revision)))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path + "/current-work")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v4/workspaces/recent?archived=true"))
+                .andExpect(jsonPath("$.items[0].name").value("January"));
+        mvc.perform(get(other)).andExpect(jsonPath("$.name").value("Test workspace"));
+        mvc.perform(
+                        post(edit)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        archive.replace("ARCHIVE", "UNARCHIVE")
+                                                .formatted(revision)))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(jsonPath("$.name").value("January"));
+        var after = work(path);
+        assertThat(after.path("progress")).isEqualTo(before.path("progress"));
+        assertThat(after.path("revision").asLong()).isEqualTo(revision);
+    }
+
     private String persistentWorkspace() throws Exception {
         String path = "/api/v4/workspaces";
         UUID id = UUID.randomUUID();

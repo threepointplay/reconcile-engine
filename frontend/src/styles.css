@@ -209,6 +209,72 @@ dialog p {
 dialog::backdrop {
   background: #152f2950;
 }
+.actions-pop {
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  min-width: 12rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 32px #193f3521;
+}
+.actions-pop button {
+  width: 100%;
+  padding: 11px 13px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--accent);
+  background: transparent;
+  font-weight: 600;
+  font-size: 0.94rem;
+  border: 0;
+  border-radius: 7px;
+}
+.actions-pop button:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+.actions-pop hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 5px;
+}
+.workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.workspace-row a {
+  flex: 1;
+  min-width: 0;
+}
+.archive-link {
+  display: block;
+  margin: 1.5rem auto;
+  font-size: 0.89rem;
+}
+.archive-title {
+  margin-bottom: 1.5rem;
+}
+.directory-dialog {
+  width: 28rem;
+}
+.directory-dialog h2 {
+  margin-bottom: 0.8rem;
+}
+.dialog-actions {
+  display: flex;
+  gap: 0.7rem;
+  margin-top: 1.4rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.directory-dialog strong {
+  overflow-wrap: anywhere;
+}
 .sections {
   border-bottom: 1px solid #ccd9d1;
   margin: 0 0 24px;

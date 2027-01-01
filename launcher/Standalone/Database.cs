@@ -10,7 +10,7 @@ namespace ReconcileEngine;
 
 internal sealed partial class Services
 {
-    private const int Schema = 7;
+    private const int Schema = 8;
     private record Keys(string Admin, string App);
     private record Active(string Name, int Port);
     private record Manifest(int Schema, string Digest);

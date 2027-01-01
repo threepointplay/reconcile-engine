@@ -37,3 +37,15 @@ Native lifecycle milestone 2f3a699f and optional features 48b62f48 are complete.
 The extracted EXE opened normally with a restricted PATH. The three launches took 31.4, 17.3 and 18.8 seconds. Verified the real setup dialog, second launch, deep link, normal and abnormal restart, unchanged sample exports, loopback listeners, disabled docs and unauthenticated processor rejection. Stopping the isolated processor produced recovery instructions. Test instances were shut down. Playwright recorded a pass for the scheduled 15 scenarios. A warning interrupted the PowerShell report and the wrapper now removes conflicting color variables. Expanded checks on the extracted runtime passed 14 of 14 including protected credentials, controlled failure, port conflict and restoration. No changes to financial calculations.
 
 Next use the [personal acceptance checklist](verification.md#remaining-gates-and-personal-acceptance) and complete the [redistribution review](README.md#redistribution-gates). Production analytics stays unconfigured. The old acceptance stack was never restarted. Nothing pushed or published.
+
+## RC2 planning
+
+RC1 passed personal acceptance and remains in dist/standalone. On feature/standalone-windows, keep the browser as the normal interface. Use narrowly typed desktop requests over the supervisor's existing private pipes, with no new listener. The native process owns credentials, pickers, database selection and shutdown. V5 and V7 guard append-only history, so use reversible archive for real workspaces. Avoid idle shutdown because suspended tabs, disconnections and pending edits are indistinguishable from abandonment without ongoing tracking.
+
+In progress: profile the isolated RC1 startup and implement supervisor coordination. Next verify the lifecycle, add browser controls, workspace management and advice presentation, then package, exercise the extracted candidate and capture actual screens. No production sharing or live advice.
+
+## RC2 directory checkpoint
+
+V8 adds an archive flag. Conditional row updates share the posting lock and reject stale names, states and revisions. Sample remains separate. Browser directory includes Rename, Archive and Unarchive. Maven ran 56 tests with no failures or skips including the new directory regression, and the production frontend built. Browser exercise is pending.
+
+RC1 profile on disposable data measured 17.2 s repeat startup, of which 16.2 s was in the workspace wait. Hibernate on the sole read-only V3 view took about 5 s. Deferred boot still took roughly 17 s. Next measure a focused change to read the same view using the surrounding Spring JDBC code and verify the desktop bridge.
