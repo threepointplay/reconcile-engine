@@ -1,4 +1,4 @@
-# <img src="frontend/src/clerklet.svg" width="38" alt=""> Clerklet
+# <img src="frontend/src/clerklet.svg" width="38" alt=""> Clerklet (Formerly Reconcile Engine)
 
 **Reconciliation made simple.** Free, private invoice and payment reconciliation.
 
