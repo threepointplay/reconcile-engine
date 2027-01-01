@@ -30,3 +30,9 @@ The three new Edge scenarios passed with advisory off. They exercised the full a
 ## Integrated verification
 
 8. All 15 Edge scenarios passed on the final mock rerun. An intermediate run had two ambiguous manual link selectors and an off-mode assertion against the mock processor. The rerun targets the links by role and uses the matching test configuration. The three new scenarios also passed with advice disabled. The native test stack shut down cleanly. Ports 19645–19648, 20645–20648 and 21645–21648 are clear. Next finish the acceptance record, check screenshot references and commit documentation.
+
+## Ready for personal acceptance
+
+Milestones 1–8 complete. Local commits cover the plan (5b10f102), review events and API (93483677), workflow and status (82506c43), ranking eligibility (3250128f), manual editor and browser coverage (5970f424), and final regression selectors (b75fe352). See the [acceptance record](README.md) for the 28 screen captures, verification, migration checks, limitations and commands. 194 tests passed with zero failures or skips in the final suites. The live provider, Docker, independent usability and standalone deployment remain unverified here.
+
+Next start the isolated personal copy and try the Harbour walkthrough. Wait for personal approval before beginning standalone packaging.
