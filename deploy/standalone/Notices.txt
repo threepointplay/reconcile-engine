@@ -1,2 +1,22 @@
-Local evaluation only. Redistribution review is pending.
-Component license texts are in runtime/notices and runtime/java/legal.
+Clerklet 4.2.0-rc.1  |  Local evaluation only
+
+This unsigned build is for local review. Redistribution is pending source
+and notice review. No license to publish Clerklet source is granted here.
+
+See runtime/notices for bundled texts and runtime/java/legal for Java
+module notices. The backend JAR retains its component archives and notices.
+
+- Microsoft .NET 10.0.16 including Windows Desktop, MIT and third-party terms.
+- Amazon Corretto 21.0.13.1.2 linked runtime, GPLv2 with Classpath Exception
+  where designated, plus the included assembly exception and module notices.
+- PostgreSQL 17.12 from EDB, PostgreSQL License. This package uses shared
+  gettext and libiconv libraries covered by the GNU LGPL. See the EDB notices.
+- CPython 3.12.16 from Astral python-build-standalone, PSF and included terms.
+  DuckDB, Jinja2, MarkupSafe and Waitress retain their license notices.
+- Angular and bundled JavaScript licenses appear in Angular.txt.
+- Java dependencies are listed in Java.txt. Some components, including
+  Hibernate, carry separate source and license obligations.
+- Microsoft Visual C++ runtime files remain subject to Microsoft terms.
+
+Components retain their respective copyrights and licenses. Nothing in
+this notice restricts rights under their own licenses.

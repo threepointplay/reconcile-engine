@@ -2,7 +2,7 @@
 
 **Reconciliation made simple.** Free, private invoice and payment reconciliation.
 
-Import CSVs from your invoicing tool and your bank. Check which payments went to which invoices, see what’s still owed and download the results. Ordinary reconciliation stays local. No account, remote fonts or analytics.
+Import CSVs from your invoicing tool and your bank. Check which payments went to which invoices, see what’s still owed and download the results. Ordinary reconciliation stays local. No account is required. Ask Clerklet and usage sharing are off by default.
 
 ![Clerklet showing separate payment progress and outstanding invoices for CAD and USD](docs/phase-3-4/sample.png)
 
@@ -10,7 +10,9 @@ Import CSVs from your invoicing tool and your bank. Check which payments went to
 
 ## Launch Clerklet
 
-This is a source build. With Docker Desktop running in Linux containers mode, open a terminal in this folder and run
+**Windows x64 evaluation build** · Extract the entire standalone ZIP, then double-click **Clerklet.exe**. Keep the small window open and choose **Quit Clerklet** when finished. This unsigned candidate is for local acceptance. [Windows quick start](deploy/standalone/Start%20here.txt) · [Package and verification](docs/standalone/README.md)
+
+**Docker source build** · With Docker Desktop running in Linux containers mode, open a terminal in this folder and run
 
 ```sh
 docker compose up --build --wait
@@ -30,7 +32,9 @@ The Windows **Docker launcher** in this checkout builds as `Clerklet.exe`. It st
 [Financial rules](docs/v4-financial-model.md) · [Current work](docs/phase-2/current-work.md) · [Clerklet changes](docs/phase-3-4/design.md)
 
 <details>
-<summary>Optional advisory settings</summary>
+<summary>Optional Ask Clerklet settings</summary>
+
+In standalone Windows, choose **Settings → Set up Ask Clerklet**. Choose a provider only after reading the disclosure. Windows protects the saved key. **Off** removes it. The remaining instructions describe the Docker launcher.
 
 Advisory starts **Disabled**. Open **AI Settings** in the Windows launcher, select **Live** and **Groq**, then enter your API key in the masked field. Select **Test Connection** to send a synthetic structured request to `openai/gpt-oss-120b`. Save to apply the settings. The launcher updates the processor if it is running. For a stopped workspace, the settings apply on the next start.
 
@@ -38,7 +42,7 @@ Use **Offline mock** to try the advisory without a provider, or select **Custom*
 
 </details>
 
-## System architecture
+## Docker architecture
 
 ```mermaid
 flowchart LR

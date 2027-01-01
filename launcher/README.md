@@ -1,5 +1,7 @@
 # Windows launcher
 
+The [standalone Windows candidate](../docs/standalone/README.md) builds from Standalone. The rest of this guide covers ReconcileEngine, the Docker launcher. They share branding and settings validation and use different data stores.
+
 Clerklet.exe is a WinForms utility for the existing Compose workspace.
 The installed Docker Desktop Linux engine runs the application. The launcher
 uses the release directory beside the executable, the `reconcile-v3`

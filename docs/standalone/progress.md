@@ -29,3 +29,11 @@ Added Ask Clerklet in Settings and saved proposal review, V3 text disclosure and
 Maven verify passed 55 including integration and migration tests on temporary PostgreSQL 17.12 with mock advice. Initial sandbox JUnit cleanup denied access to the default temp directory. The verified run used a disposable repository temp directory. Angular passed 16 existing tests plus two targeted desktop tests. Production build and lint passed. Python passed 28 targeted checks and the Compose launcher passed six scenario groups. Both Compose configurations validate. Docker Desktop engine unavailable. No failed or skipped checks in the final runs above.
 
 Assembled 4.2.0-rc.1 with EDB 17.12-4 checked against the published hash. The desktop HTML loads the prod stylesheet directly to avoid CSP blocking the inline loader. Next inspect .tools/standalone/extracted.log, finish GUI recovery and browser checks, document results and licensing gaps. Do not publish.
+
+## Local evaluation checkpoint
+
+Native lifecycle milestone 2f3a699f and optional features 48b62f48 are complete. Hardened interrupted first initialization and backup path handling before assembly. The unsigned ZIP and checksum are under dist/standalone. See [verification](verification.md) for exact artifact hashes, timing, recovery evidence, test counts, wrapper warning and pending gates.
+
+The extracted EXE opened normally with a restricted PATH. The three launches took 31.4, 17.3 and 18.8 seconds. Verified the real setup dialog, second launch, deep link, normal and abnormal restart, unchanged sample exports, loopback listeners, disabled docs and unauthenticated processor rejection. Stopping the isolated processor produced recovery instructions. Test instances were shut down. Playwright recorded a pass for the scheduled 15 scenarios. A warning interrupted the PowerShell report and the wrapper now removes conflicting color variables. Expanded checks on the extracted runtime passed 14 of 14 including protected credentials, controlled failure, port conflict and restoration. No changes to financial calculations.
+
+Next use the [personal acceptance checklist](verification.md#remaining-gates-and-personal-acceptance) and complete the [redistribution review](README.md#redistribution-gates). Production analytics stays unconfigured. The old acceptance stack was never restarted. Nothing pushed or published.

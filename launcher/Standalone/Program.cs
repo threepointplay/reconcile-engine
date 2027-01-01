@@ -81,7 +81,10 @@ internal sealed class Home : Form
         restore.Click += async (_, _) => await Transfer(true);
         logs.Click += (_, _) => Shell(files.Logs);
         settings.Click += (_, _) => Settings();
-        services.SettingsRequested += () => BeginInvoke(Settings);
+        services.SettingsRequested += () =>
+        {
+            if (IsHandleCreated && !closing) BeginInvoke(Settings);
+        };
         quit.Click += (_, _) => Close();
         Shown += async (_, _) => await Launch();
         FormClosing += async (_, e) =>
@@ -101,7 +104,7 @@ internal sealed class Home : Form
             if (signal.WaitOne(0))
             {
                 ShowWindow();
-                if (ready && !busy && !dialog) Browse();
+                if (ready && services.Healthy && !busy && !dialog) Browse();
             }
             if (ready && !busy && !services.Healthy)
             {
@@ -146,9 +149,13 @@ internal sealed class Home : Form
         catch (Exception error)
         {
             files.Log($"Startup: {error.GetType().Name}");
-            if (!closing) Failed(error is Services.AddressInUseException
-                ? "Another app is using Clerklet’s address. Quit and try again after closing the other app."
-                : "Clerklet couldn’t open your work. Check free space and extract the full ZIP. Quit and try again. See Show logs for details.");
+            if (!closing) Failed(error switch
+            {
+                Services.AddressInUseException => "Another app is using Clerklet’s address. Quit and try again after closing the other app.",
+                InvalidDataException => "Clerklet couldn’t read this copy of your work. Keep the data folder and use the newest compatible release. See Start here for recovery.",
+                System.Security.Cryptography.CryptographicException => "Windows couldn’t unlock your work. Sign in with the Windows account you used to set it up.",
+                _ => "Clerklet couldn’t open your work. Check free space and extract the full ZIP. Quit and try again. See Show logs for details.",
+            });
         }
         finally
         {

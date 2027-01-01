@@ -2,7 +2,7 @@
 
 **Reconciliation made simple.** Free, private invoice and payment reconciliation.
 
-[Launch from source](../README.md#launch-clerklet) · [Back up or restore](v4-deployment.md#back-up-and-restore)
+[Windows quick start and recovery](../deploy/standalone/Start%20here.txt) · [Launch from source](../README.md#launch-clerklet) · [Docker backup and restore](v4-deployment.md#back-up-and-restore)
 
 ## Open your books
 
@@ -10,7 +10,9 @@ Give your workspace a name, such as your business name, then choose **Start reco
 
 ![First launch](phase-4-1/launch.png)
 
-For this local Windows development setup, see [native acceptance testing](phase-4-1/README.md#native-windows-acceptance). The container setup uses Docker. In a Clerklet Docker package, extract the whole folder and run **Clerklet.exe → Start Application** with Docker Desktop running. Use **Stop Application** to stop services. Closing a window leaves them running. Earlier packages show the old interface.
+For the standalone Windows evaluation build, extract the entire ZIP and double-click **Clerklet.exe**. Keep the small window open and use **Quit Clerklet** when finished. [Windows quick start and backup instructions](../deploy/standalone/Start%20here.txt)
+
+In a Clerklet Docker package, extract the whole folder and run **Clerklet.exe → Start Application** with Docker Desktop running. Use **Stop Application** to stop services. Closing the Docker launcher leaves them running. Earlier packages show the old interface.
 
 ## Import one file or both
 
@@ -61,7 +63,7 @@ Blocked references, missing evidence, unassessed items and rejected imports rema
 
 ### Optional second opinion
 
-Where an eligible saved suggestion is open, expand **Optional advice on these matches**. Read the disclosure before choosing **Request advisory ranking**. Ranking can recommend an order, abstain or be unavailable. In live mode that request sends aliases, evidence types, line counts and date gaps to the configured provider. You decide what to apply after checking the evidence and preview. Ordinary review, export and allocation work offline with advice disabled.
+On Windows, choose **Settings → Set up Ask Clerklet**. On an eligible saved suggestion, expand **Need a second pair of eyes? Ask Clerklet**. Read the disclosure before choosing **Ask Clerklet**. It can suggest an order, abstain or be unavailable. In live mode that request sends match labels, evidence types, line counts and day gaps to the configured provider. You decide what to apply after checking the evidence and preview. Ordinary review, export and allocation work offline with advice disabled.
 
 ## Read the result and correct a mistake
 
@@ -77,4 +79,4 @@ To undo an allocation, open the group in **History → Allocations** and select 
 
 **Export** offers current invoice and payment balances, the allocation history, payments to review and a summary by currency. Each download is a fresh read. Reversals are negative changes. A record can appear under several review issues, so use the summary for totals. Import long identifiers and unusually large amounts as text in spreadsheets. Formula-like text has a protective leading apostrophe. Original files in History are unchanged, so check their source before opening.
 
-**History → Matching** keeps dated original reports. Technical downloads include workspace JSONL and review status JSON. None can restore your books. Keep these files private and follow the [backup and restoration steps](v4-deployment.md#back-up-and-restore) before upgrades. If the application cannot open your data, keep the database volume intact and check [startup and recovery guidance](v4-deployment.md#verify-and-troubleshoot).
+**History → Matching** keeps dated original reports. Technical downloads include workspace JSONL and review status JSON. None can restore your books. Keep these files private. Before upgrades choose **Back up your work** in the standalone window or follow the [Docker backup and restoration steps](v4-deployment.md#back-up-and-restore). If the application cannot open your data, keep your data folder or database volume intact.

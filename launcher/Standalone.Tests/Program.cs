@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ReconcileEngine;
@@ -31,6 +32,30 @@ try
         (await browser.PostAsync(demo, null)).EnsureSuccessStatusCode();
         before = await browser.GetByteArrayAsync(address + export);
         Check(before.Length > 1000, "Synthetic financial evidence");
+        var api = address + workspaces + "/" + sample;
+        using var current = JsonDocument.Parse(await browser.GetStringAsync(api + "/current-work"));
+        var suggestion = current.RootElement.GetProperty("conditions").EnumerateArray().First(item =>
+            item.GetProperty("proposals").GetArrayLength() > 1);
+        var advice = api + "/exceptions/" + suggestion.GetProperty("sourceExceptionId").GetString() + "/advice";
+        async Task<string?> Ask()
+        {
+            var response = await browser.PostAsync(advice, null);
+            response.EnsureSuccessStatusCode();
+            using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return result.RootElement.GetProperty("status").GetString();
+        }
+        Check(await Ask() == "disabled", "No default provider");
+        app.SaveAdvice(new AiSettings("mock", "", "", "", "15"));
+        Check(await Ask() == "abstained", "Authenticated offline processor can abstain");
+        app.SaveAdvice(new AiSettings("live", "http://127.0.0.1:1/completions", "fixture", "test-only-key", "15"));
+        Check(app.Advice().ApiKey == "test-only-key"
+            && !File.ReadAllText(Path.Combine(files.Root, "Advice.bin")).Contains("test-only-key"),
+            "Windows-protected settings round trip");
+        Check(await Ask() == "unavailable", "Unavailable local provider");
+        app.SaveAdvice(new AiSettings("off", "", "", "", "15"));
+        Check(app.Advice().ApiKey == "" && await Ask() == "disabled"
+            && Enumerable.SequenceEqual(before, await browser.GetByteArrayAsync(address + export)),
+            "Disabling removes the key and advice never posts");
         var backup = Path.Combine(files.Backups, "test.clerklet");
         await app.BackupAsync(backup);
         var corrupt = Path.Combine(files.Backups, "corrupt.clerklet");
@@ -53,6 +78,21 @@ try
         Check(directory.RootElement.GetProperty("total").GetInt32() == 1, "No merge with later work");
         address = app.Address;
         await app.StopAsync();
+    }
+    using (var occupied = new TcpListener(IPAddress.Loopback, new Uri(address).Port))
+    using (var app = new Services(files))
+    {
+        occupied.Start();
+        try
+        {
+            await app.OpenAsync(CancellationToken.None);
+            throw new Exception("Accepted occupied address");
+        }
+        catch (Services.AddressInUseException)
+        {
+            await app.StopAsync();
+            Check(occupied.Server.IsBound, "Port conflict preserves unrelated listener");
+        }
     }
     using (var app = new Services(files))
     {

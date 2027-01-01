@@ -1,6 +1,8 @@
 
 # Run and operate Clerklet
 
+For the standalone Windows x64 candidate see the [quick start](../deploy/standalone/Start%20here.txt) and [packaging and recovery notes](standalone/README.md). The Compose and native development instructions below are separate.
+
 Use Docker with the Compose v2 plugin. The release images target Linux `amd64` containers. The Windows x64 release includes an unsigned, self-contained WinForms launcher, independent batch fallbacks, a pinned `compose.yaml` and a sample environment file. A source checkout is available for development.
 
 ## Start
@@ -11,7 +13,7 @@ Run this command from a source checkout.
 docker compose up --build --wait
 ```
 
-New Windows review builds use `Clerklet.exe` and a `clerklet-<version>-windows-x64.zip` archive. Start Docker Desktop in Linux containers mode and extract the entire folder. Use **Start Application**. The current redesign requires a source build until updated images ship.
+Docker launcher builds use `Clerklet.exe` alongside `compose.yaml`. Start Docker Desktop in Linux containers mode and extract the entire folder. Use **Start Application**. The current redesign requires a source build until updated images ship.
 
 For the historical Windows package, start Docker Desktop with Linux containers, extract
 `reconcile-engine-v4.1.1-windows-x64.zip` into a local directory, double-click

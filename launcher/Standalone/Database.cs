@@ -75,10 +75,16 @@ internal sealed partial class Services
                     "--pwfile=initial.key", "--encoding=UTF8", "--locale=C", "--data-checksums"]);
             }
             finally { File.Delete(password); }
-            files.Write("Access.bin", keys, true);
+            // Publish the new cluster and its protected credentials together.
+            files.Write(Path.Combine(staging, "Access.bin"), keys, true);
             Directory.Move(Path.Combine(files.Root, staging), files.Cluster);
         }
-        else keys = stored ?? throw new InvalidDataException("Missing access file");
+        if (stored == null && File.Exists(Path.Combine(files.Cluster, "Access.bin")))
+        {
+            File.Move(Path.Combine(files.Cluster, "Access.bin"), Path.Combine(files.Root, "Access.bin"));
+            stored = files.Read<Keys>("Access.bin", true);
+        }
+        keys = stored ?? throw new InvalidDataException("Missing access file");
 
         cancel.ThrowIfCancellationRequested();
         if (File.ReadAllText(Path.Combine(files.Cluster, "PG_VERSION")).Trim() != "17")
@@ -93,14 +99,19 @@ internal sealed partial class Services
         if (saved == null)
         {
             // Never fall back to a fresh workspace if an existing selection was lost.
-            if (await Sql("SELECT 1 FROM pg_database WHERE datname LIKE 'books%'", admin: true) != "")
+            var pending = files.Read<Active>("Creating.json");
+            var existing = await Sql("SELECT datname FROM pg_database WHERE datname LIKE 'books%'", admin: true);
+            if (existing != "" && (pending?.Name != "books" || existing != pending.Name))
                 throw new InvalidDataException("Missing selection");
             if (await Sql("SELECT 1 FROM pg_roles WHERE rolname='clerklet'", admin: true) == "")
                 await Sql($"CREATE ROLE clerklet LOGIN PASSWORD '{keys.App}'", admin: true);
-            saved = new("books", AvailablePort());
-            await CreateAsync(saved.Name);
+            saved = pending ?? new("books", AvailablePort());
+            if (saved.Name != "books") throw new InvalidDataException();
+            files.Write("Creating.json", saved);
+            if (existing == "") await CreateAsync(saved.Name);
             files.Write("Current.json", saved);
         }
+        File.Delete(Path.Combine(files.Root, "Creating.json"));
         if (!Regex.IsMatch(saved.Name, "^books(_[0-9a-f]{32})?$") || saved.Port is < 1024 or > 65535)
             throw new InvalidDataException();
         active = saved;
@@ -127,6 +138,9 @@ internal sealed partial class Services
 
     public async Task BackupAsync(string destination, int version = Schema)
     {
+        if (!Path.GetExtension(destination).Equals(".clerklet", StringComparison.OrdinalIgnoreCase)
+            || Path.GetFullPath(destination).StartsWith(files.Cluster + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Choose a backup file outside the live data directory.");
         var dump = Guid.NewGuid().ToString("N") + ".dump";
         var path = Path.Combine(files.Root, dump);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
