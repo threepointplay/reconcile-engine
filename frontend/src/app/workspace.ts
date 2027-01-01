@@ -33,6 +33,10 @@ import { Router, RouterLink, RouterOutlet } from '@angular/router';
         reverse a whole allocation group.
       </p>
       <p>
+        If no invoice fits, choose Leave unapplied and record why. Check Reviewed payments to reopen it.
+        The money stays available. Check your name in Reviewed by each time.
+      </p>
+      <p>
         Reports are for spreadsheets. Keep a separate database backup before upgrades. Ask whoever
         manages your local installation for help with backups.
       </p>

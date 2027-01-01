@@ -568,7 +568,7 @@ tbody tr:hover {
   align-items: center;
   gap: 8px;
 }
-input:not([type='checkbox']):not([type='file']),
+input:not([type='checkbox']):not([type='file']):not([type='radio']),
 select,
 textarea {
   min-width: 0;
@@ -1276,32 +1276,138 @@ table {
   }
 }
 .cash {
- display:block;
- font-size:1.85rem;
- color:var(--accent);
- font-variant-numeric:tabular-nums;
- line-height:1.2;
+  display: block;
+  font-size: 1.85rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
-.payment-heading .issue{
- color:var(--accent);
- font-weight:650;
- margin:0.6rem 0 0.15rem;
+.payment-heading .issue {
+  color: var(--accent);
+  font-weight: 650;
+  margin: 0.6rem 0 0.15rem;
 }
-.review-form,.history-event {
- padding:14px;
- background:var(--soft);
- border-radius:10px;
+.review-form,
+.history-event {
+  padding: 14px;
+  background: var(--soft);
+  border-radius: 10px;
 }
-.history-event{margin:0.6rem 0;}
-.payment-heading small{margin-left:0.7rem}
-.match-result{padding:14px 18px;}
-.match-result h2{font-size:1.1rem;}
-.advisory summary{font-size:.9rem;}
-.review-detail.form-stack{gap:12px;}
-.review-detail .finance-candidate{padding:12px;}
-.review-detail .finance-candidate > * + *{margin-top:7px;}
-.review-detail .finance-candidate p{color:var(--muted);}
-.review-detail .finance-actions{align-items:center;}
-@media(prefers-reduced-motion:no-preference){
- .review-detail,.little-check,.review-form,.notice.success{animation:arrive 170ms ease-out;}
+.history-event {
+  margin: 0.6rem 0;
+}
+.payment-heading small {
+  margin-left: 0.7rem;
+}
+.match-result {
+  padding: 14px 18px;
+}
+.match-result h2 {
+  font-size: 1.1rem;
+}
+.advisory summary {
+  font-size: 0.9rem;
+}
+.review-detail.form-stack {
+  gap: 12px;
+}
+.review-detail .finance-candidate {
+  padding: 12px;
+}
+.review-detail .finance-candidate > * + * {
+  margin-top: 7px;
+}
+.review-detail .finance-candidate p {
+  color: var(--muted);
+}
+.review-detail .finance-actions {
+  align-items: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .review-detail,
+  .little-check,
+  .review-form,
+  .notice.success {
+    animation: arrive 170ms ease-out;
+  }
+}
+.manual-focus {
+  display: grid;
+  gap: 6px;
+}
+.manual-focus .cash {
+  font-size: 1.35rem;
+}
+.invoice-choices {
+  max-height: 35vh;
+  overflow: auto;
+}
+.invoice-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.invoice-choice:hover {
+  background: var(--soft);
+}
+.invoice-choice input {
+  accent-color: var(--accent);
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.invoice-choice span {
+  flex: 1 1 15rem;
+}
+.invoice-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.match-line {
+  font-size: 0.91rem;
+}
+.review-detail .issue {
+  font-size: 0.92rem;
+}
+.review-detail .finance-candidate .finance-actions {
+  margin-top: 0.5rem;
+}
+.review-detail .payment-heading p {
+  margin-top: 0.25rem;
+}
+.review-detail .finance-actions:has(.review-form) app-payment-review {
+  flex: 1;
+}
+.review-detail
+  .finance-actions:not(.group-payments):not(:has(.review-form))
+  app-payment-review:not(:has(.primary)) {
+  order: 1;
+}
+@media (min-width: 980px) {
+  .currency-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .currency-pair .currency {
+    margin: 0;
+  }
+  .currency-pair .amounts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .currency-pair .amounts strong {
+    font-size: 1.1rem;
+  }
+}
+.review-detail .finance-actions.group-payments {
+  align-items: end;
+}
+.review-detail .group-payments .field {
+  max-width: 100%;
+}
+.invoice-choice input {
+  flex: none;
 }

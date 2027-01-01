@@ -1,3 +1,4 @@
+import { PaymentReview } from './payment-review';
 import { Component, inject, signal, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -6,6 +7,8 @@ import { Kind, messageFor, Page } from '../shared/api';
 import { LabelPipe, MinorPipe, Pagination } from '../shared/presentation';
 import {
   AllocationContext,
+  PaymentContext,
+  PaymentDecision,
   AllocationLine,
   Balance,
   balanceConflict,
@@ -33,23 +36,124 @@ export function decimalToMinor(value: string): string | null {
 }
 
 @Component({
-  imports: [FormsModule, RouterLink, LabelPipe, MinorPipe, Pagination, FinanceChanges],
+  imports: [FormsModule, PaymentReview, RouterLink, LabelPipe, MinorPipe, Pagination, FinanceChanges],
   template: `
     <section class="panel" aria-labelledby="allocation-heading">
-      <div class="panel-header"><h2 id="allocation-heading">Manual allocation</h2></div>
+      <div class="panel-header">
+        <h2 id="allocation-heading">
+          {{ focusPayment() ? 'Match a payment manually' : 'Manual allocation' }}
+        </h2>
+      </div>
       <div class="inset form-stack">
         @if (restored()) {
           <p class="notice" role="status">
             We kept your draft. Preview the balances again before saving.
           </p>
         }
+        @if (origin() || (!advanced() && error())) {
+          <a routerLink="../exceptions">Back to payments to review</a>
+        }
+        @if (focusPayment(); as context) {
+          @let payment = context.payment;
+          <div class="manual-focus">
+            <h2>Where should this {{ payment.remainingMinor | minor: payment.currency }} go?</h2>
+            <p>
+              <strong>{{ context.customer || 'Customer unknown' }}</strong> · {{ payment.sourceId }} ·
+              {{ payment.date }}
+            </p>
+            <strong class="cash"
+              >{{ payment.remainingMinor | minor: payment.currency }} available</strong
+            >
+          </div>
+          @if (!advanced()) {
+            <h3>Open invoices for {{ context.customer || 'this payment' }} · {{ payment.currency }}</h3>
+            @if (eligible(); as page) {
+              @if (!page.total) {
+                <div class="step">
+                  <img src="reviewed.svg" width="46" height="46" alt="" />
+                  <div>
+                    <h3>No outstanding invoices</h3>
+                    <p>
+                      {{
+                        context.invoices && !context.openInvoices
+                          ? 'All invoices for this customer in ' + payment.currency + ' are paid.'
+                          : 'No eligible invoices were found for this customer and currency.'
+                      }}
+                    </p>
+                  </div>
+                </div>
+                @if (context.token) {
+                  <app-payment-review
+                    [payment]="context"
+                    [primary]="true"
+                    [reviewer]="actor"
+                    [disabled]="busy()"
+                    (saved)="left($event)"
+                    (stale)="stalePayment()"
+                  />
+                }
+              } @else {
+                @let line = lines()[0];
+                <div class="invoice-choices">
+                  @for (invoice of focusedInvoices(line.invoice); track invoice.id) {
+                    <label class="invoice-choice" [class.chosen]="line.invoice === invoice.id">
+                      <input
+                        type="radio"
+                        name="openInvoice"
+                        [value]="invoice.id"
+                        [ngModel]="line.invoice"
+                        [disabled]="busy()"
+                        (ngModelChange)="chooseInvoice($event)"
+                      />
+                      <span
+                        ><strong>{{ invoice.sourceId }}</strong> · {{ invoice.date }} ·
+                        {{ invoice.sourceNamespace }}</span
+                      >
+                      <strong>{{ invoice.remainingMinor | minor: invoice.currency }} outstanding</strong>
+                    </label>
+                  }
+                </div>
+                <app-pagination
+                  [page]="page.page"
+                  [size]="page.size"
+                  [total]="page.total"
+                  label="Open invoices"
+                  (pageChange)="invoices(context, $event)"
+                />
+                <div class="finance-actions">
+                  <label class="field"
+                    >Amount<input
+                      inputmode="decimal"
+                      maxlength="21"
+                      placeholder="0.00"
+                      [disabled]="busy()"
+                      [ngModel]="line.amount"
+                      (ngModelChange)="line.amount = $event; invalidate()"
+                  /></label>
+                  <button
+                    class="button"
+                    [class.primary]="!review()"
+                    [disabled]="busy() || !line.invoice"
+                    (click)="preview()"
+                  >
+                    Preview balances
+                  </button>
+                </div>
+              }
+            } @else if (!error()) {
+              <p role="status">Checking open invoices…</p>
+            }
+            <div class="finance-actions">
+              <button class="link" [disabled]="busy()" (click)="expand()">Search other invoices</button>
+              <button class="link" [disabled]="busy()" (click)="expand()">
+                Split or use multiple payments
+              </button>
+            </div>
+          }
+        }
         @if (origin(); as item) {
-          <p><a routerLink="../exceptions">Current work</a> · {{ item.category | label }}</p>
-          <p class="hint">
-            Check the customer, date and amount against your records. Edit the suggested lines as needed.
-          </p>
-          <details [open]="!lines()[0].payment || !lines()[0].invoice || !!error()">
-            <summary>Related records</summary>
+          <details [open]="!!error() || !focusPayment()">
+            <summary>Related invoices and payments</summary>
             @for (record of item.related; track record.id) {
               <p>
                 {{ record.kind | label }} {{ record.sourceId }} ·
@@ -57,137 +161,138 @@ export function decimalToMinor(value: string): string | null {
               </p>
             }
           </details>
-          <p class="hint">This saves a separate manual allocation.</p>
         }
-        <p class="hint">Splitting a payment? Add one line per invoice. All lines save together.</p>
-        <details [open]="searchOpen()">
-          <summary>Search available balances</summary>
-          <div class="detail-grid">
-            <div>
-              <form class="finance-filters" (ngSubmit)="lookup('payment')">
-                <label class="field"
-                  >Find payments<input
-                    type="search"
-                    name="paymentSearch"
-                    maxlength="256"
-                    [(ngModel)]="paymentSearch"
-                /></label>
-                <button class="button" type="submit">Find payments</button>
-              </form>
-              @if (pages.payment(); as page) {
-                <app-pagination
-                  [page]="page.page"
-                  [size]="page.size"
-                  [total]="page.total"
-                  label="Available payments"
-                  (pageChange)="lookup('payment', true, $event)"
-                />
-              }
+        @if (advanced()) {
+          <p class="hint">Splitting a payment? Add one line per invoice. All lines save together.</p>
+          <details [open]="searchOpen()">
+            <summary>Search available balances</summary>
+            <div class="detail-grid">
+              <div>
+                <form class="finance-filters" (ngSubmit)="lookup('payment')">
+                  <label class="field"
+                    >Find payments<input
+                      type="search"
+                      name="paymentSearch"
+                      maxlength="256"
+                      [(ngModel)]="paymentSearch"
+                  /></label>
+                  <button class="button" type="submit">Find payments</button>
+                </form>
+                @if (pages.payment(); as page) {
+                  <app-pagination
+                    [page]="page.page"
+                    [size]="page.size"
+                    [total]="page.total"
+                    label="Available payments"
+                    (pageChange)="lookup('payment', true, $event)"
+                  />
+                }
+              </div>
+              <div>
+                <form class="finance-filters" (ngSubmit)="lookup('invoice')">
+                  <label class="field"
+                    >Find invoices<input
+                      type="search"
+                      name="invoiceSearch"
+                      maxlength="256"
+                      [(ngModel)]="invoiceSearch"
+                  /></label>
+                  <button class="button" type="submit">Find invoices</button>
+                </form>
+                @if (pages.invoice(); as page) {
+                  <app-pagination
+                    [page]="page.page"
+                    [size]="page.size"
+                    [total]="page.total"
+                    label="Available invoices"
+                    (pageChange)="lookup('invoice', true, $event)"
+                  />
+                }
+              </div>
             </div>
-            <div>
-              <form class="finance-filters" (ngSubmit)="lookup('invoice')">
+          </details>
+          @if (lookupStatus()) {
+            <p class="hint" role="status">{{ lookupStatus() }}</p>
+          }
+          @for (line of lines(); track line.id; let index = $index) {
+            <fieldset class="finance-fieldset" [disabled]="busy()">
+              <legend>Line {{ index + 1 }}</legend>
+              <div class="field-grid finance-lines">
                 <label class="field"
-                  >Find invoices<input
-                    type="search"
-                    name="invoiceSearch"
-                    maxlength="256"
-                    [(ngModel)]="invoiceSearch"
+                  >Payment
+                  <select [ngModel]="line.payment" (ngModelChange)="line.payment = $event; invalidate()">
+                    <option value="">Select payment</option>
+                    @for (record of options('payment', line.payment); track record.id) {
+                      <option [value]="record.id">
+                        {{ record.sourceId }} · {{ record.customer || 'No customer' }} ·
+                        {{ record.date }} · {{ record.sourceNamespace }} ·
+                        {{ record.remainingMinor | minor: record.currency }}
+                      </option>
+                    }
+                  </select>
+                </label>
+                <label class="field"
+                  >Invoice
+                  <select [ngModel]="line.invoice" (ngModelChange)="line.invoice = $event; invalidate()">
+                    <option value="">Select invoice</option>
+                    @for (record of options('invoice', line.invoice); track record.id) {
+                      <option [value]="record.id">
+                        {{ record.sourceId }} · {{ record.customer || 'No customer' }} ·
+                        {{ record.date }} · {{ record.sourceNamespace }} ·
+                        {{ record.remainingMinor | minor: record.currency }}
+                      </option>
+                    }
+                  </select>
+                </label>
+                <label class="field"
+                  >Amount<input
+                    inputmode="decimal"
+                    maxlength="21"
+                    placeholder="0.00"
+                    [ngModel]="line.amount"
+                    (ngModelChange)="line.amount = $event; invalidate()"
                 /></label>
-                <button class="button" type="submit">Find invoices</button>
-              </form>
-              @if (pages.invoice(); as page) {
-                <app-pagination
-                  [page]="page.page"
-                  [size]="page.size"
-                  [total]="page.total"
-                  label="Available invoices"
-                  (pageChange)="lookup('invoice', true, $event)"
-                />
-              }
-            </div>
+                @if (lines().length > 1) {
+                  <button
+                    class="button compact"
+                    type="button"
+                    [attr.aria-label]="'Remove line ' + (index + 1)"
+                    [disabled]="lines().length === 1"
+                    (click)="remove(line.id)"
+                  >
+                    Remove
+                  </button>
+                }
+              </div>
+            </fieldset>
+          }
+          <div class="finance-actions">
+            <button
+              type="button"
+              class="button"
+              [disabled]="busy() || lines().length >= 200"
+              (click)="add()"
+            >
+              Add line
+            </button>
+            <button
+              type="button"
+              class="button"
+              [class.primary]="!review()"
+              [disabled]="busy()"
+              (click)="preview()"
+            >
+              Preview balances
+            </button>
           </div>
-        </details>
-        @if (lookupStatus()) {
-          <p class="hint" role="status">{{ lookupStatus() }}</p>
         }
-        @for (line of lines(); track line.id; let index = $index) {
-          <fieldset class="finance-fieldset" [disabled]="busy()">
-            <legend>Line {{ index + 1 }}</legend>
-            <div class="field-grid finance-lines">
-              <label class="field"
-                >Payment
-                <select [ngModel]="line.payment" (ngModelChange)="line.payment = $event; invalidate()">
-                  <option value="">Select payment</option>
-                  @for (record of options('payment', line.payment); track record.id) {
-                    <option [value]="record.id">
-                      {{ record.sourceId }} · {{ record.customer || 'No customer' }} ·
-                      {{ record.date }} · {{ record.sourceNamespace }} ·
-                      {{ record.remainingMinor | minor: record.currency }}
-                    </option>
-                  }
-                </select>
-              </label>
-              <label class="field"
-                >Invoice
-                <select [ngModel]="line.invoice" (ngModelChange)="line.invoice = $event; invalidate()">
-                  <option value="">Select invoice</option>
-                  @for (record of options('invoice', line.invoice); track record.id) {
-                    <option [value]="record.id">
-                      {{ record.sourceId }} · {{ record.customer || 'No customer' }} ·
-                      {{ record.date }} · {{ record.sourceNamespace }} ·
-                      {{ record.remainingMinor | minor: record.currency }}
-                    </option>
-                  }
-                </select>
-              </label>
-              <label class="field"
-                >Amount<input
-                  inputmode="decimal"
-                  maxlength="21"
-                  placeholder="0.00"
-                  [ngModel]="line.amount"
-                  (ngModelChange)="line.amount = $event; invalidate()"
-              /></label>
-              @if (lines().length > 1) {
-                <button
-                  class="button compact"
-                  type="button"
-                  [attr.aria-label]="'Remove line ' + (index + 1)"
-                  [disabled]="lines().length === 1"
-                  (click)="remove(line.id)"
-                >
-                  Remove
-                </button>
-              }
-            </div>
-          </fieldset>
-        }
-        <div class="finance-actions">
-          <button
-            type="button"
-            class="button"
-            [disabled]="busy() || lines().length >= 200"
-            (click)="add()"
-          >
-            Add line
-          </button>
-          <button
-            type="button"
-            class="button"
-            [class.primary]="!review()"
-            [disabled]="busy()"
-            (click)="preview()"
-          >
-            Preview balances
-          </button>
-        </div>
         @if (review(); as data) {
           <h3 tabindex="-1" id="manual-preview">Check remaining balances</h3>
           <app-finance-changes [value]="data" />
           <form class="form-stack" (ngSubmit)="commit()">
             <div class="field-grid">
               <label class="field"
-                >Operator ID<input name="actor" maxlength="120" [(ngModel)]="actor" required
+                >Reviewed by<input name="actor" maxlength="120" [(ngModel)]="actor" required
               /></label>
               <label class="field"
                 >Allocation reason<textarea
@@ -238,6 +343,10 @@ export class FinanceAllocate implements OnDestroy {
   private readonly api = inject(FinanceApi);
   private readonly router = inject(Router);
   private readonly context = inject(AllocationContext);
+  readonly focusPayment = signal<PaymentContext | null>(null);
+  readonly eligible = signal<Page<Balance> | null>(null);
+  readonly advanced = signal(!inject(ActivatedRoute).snapshot.queryParamMap.has('case'));
+  private invoiceRequest = 0;
   readonly origin = signal<ExceptionCase | null>(null);
   readonly pages = {
     payment: signal<Page<Balance> | null>(null),
@@ -264,13 +373,12 @@ export class FinanceAllocate implements OnDestroy {
   invoiceSearch = '';
 
   constructor() {
-    void this.lookup('payment', false);
-    void this.lookup('invoice', false);
     const caseId = this.route.snapshot.queryParamMap.get('case');
     if (caseId) {
       void this.fromCase(caseId);
       return;
     }
+    this.expand();
     for (const kind of ['payment', 'invoice'] as const) {
       const selected = this.route.snapshot.queryParamMap.get(kind);
       if (selected) void this.prefill(kind, selected);
@@ -298,7 +406,7 @@ export class FinanceAllocate implements OnDestroy {
       const snapshot = await this.api.current(this.id);
       const item = snapshot.conditions.find((entry) => entry.id === caseId);
       if (!item || !item.related.some((r) => r.kind === 'payment' && r.remainingMinor !== '0')) {
-        this.error.set('This case has changed. Check current work before selecting records.');
+        this.error.set('This payment has changed. Return to Review to check the latest balances.');
         return;
       }
       this.origin.set(item);
@@ -326,35 +434,47 @@ export class FinanceAllocate implements OnDestroy {
         this.reason = draft?.reason || previous.reason;
         this.lines.set(previous.lines.map((line) => ({ ...line, id: this.nextId++ })));
         this.restored.set(true);
-        return;
-      }
-      const proposal = item.proposals.length === 1 ? item.proposals[0] : undefined;
-      if (proposal && !proposal.decision && item.category !== 'COMPETING_REFERENCES') {
-        this.lines.set(
-          proposal.lines.map((line) => ({
-            id: this.nextId++,
-            payment: line.paymentId,
-            invoice: line.invoiceId,
-            amount:
-              line.amountMinor.padStart(3, '0').slice(0, -2) +
-              '.' +
-              line.amountMinor.slice(-2).padStart(2, '0'),
-          })),
-        );
-        this.searchOpen.set(false);
       } else {
-        const payments = eligible.filter((r) => r.kind === 'payment');
-        const invoices = eligible.filter((r) => r.kind === 'invoice');
-        const line = this.emptyLine();
-        if (payments.length === 1) line.payment = payments[0].id;
-        if (
-          invoices.length === 1 &&
-          item.status === 'ACTIONABLE' &&
-          item.category !== 'COMPETING_REFERENCES'
-        )
-          line.invoice = invoices[0].id;
-        this.lines.set([line]);
+        const proposal = item.proposals.length === 1 ? item.proposals[0] : undefined;
+        if (proposal && !proposal.decision && item.category !== 'COMPETING_REFERENCES') {
+          this.lines.set(
+            proposal.lines.map((line) => ({
+              id: this.nextId++,
+              payment: line.paymentId,
+              invoice: line.invoiceId,
+              amount:
+                line.amountMinor.padStart(3, '0').slice(0, -2) +
+                '.' +
+                line.amountMinor.slice(-2).padStart(2, '0'),
+            })),
+          );
+          this.searchOpen.set(false);
+        } else {
+          const payments = eligible.filter((r) => r.kind === 'payment');
+          const invoices = eligible.filter((r) => r.kind === 'invoice');
+          const line = this.emptyLine();
+          if (payments.length === 1) line.payment = payments[0].id;
+          if (
+            invoices.length === 1 &&
+            item.status === 'ACTIONABLE' &&
+            item.category !== 'COMPETING_REFERENCES'
+          )
+            line.invoice = invoices[0].id;
+          this.lines.set([line]);
+        }
       }
+      const payments = eligible.filter((r) => r.kind === 'payment');
+      const selected = payments.length === 1 ? snapshot.paymentContexts[payments[0].id] : null;
+      if (
+        selected &&
+        this.lines().length === 1 &&
+        selected.payment.id === this.lines()[0].payment &&
+        selected.customer
+      ) {
+        this.focusPayment.set(selected);
+        this.advanced.set(false);
+        await this.invoices(selected, 0);
+      } else this.expand();
     } catch (error) {
       this.error.set(messageFor(error));
     } finally {
@@ -362,6 +482,52 @@ export class FinanceAllocate implements OnDestroy {
     }
   }
 
+  async invoices(context: PaymentContext, page: number) {
+    const version = ++this.invoiceRequest;
+    try {
+      const records = await this.api.eligible(this.id, context.payment.id, page);
+      if (this.invoiceRequest !== version) return;
+      for (const r of records.items) this.retained.set(r.id, r);
+      this.eligible.set(records);
+    } catch (error) {
+      this.error.set(messageFor(error));
+    }
+  }
+  focusedInvoices(id: string) {
+    const page = this.eligible()?.items ?? [];
+    const selected = this.retained.get(id);
+    return selected && !page.some((r) => r.id === id) ? [selected, ...page] : page;
+  }
+  chooseInvoice(id: string) {
+    const line = this.lines()[0];
+    if (line.invoice !== id) line.amount = '';
+    line.invoice = id;
+    this.invalidate();
+  }
+  expand() {
+    this.advanced.set(true);
+    this.focusPayment.set(null);
+    this.searchOpen.set(true);
+    this.invalidate();
+    void this.lookup('payment', false);
+    void this.lookup('invoice', false);
+  }
+  async left(result: PaymentDecision) {
+    this.basis = '';
+    this.context.notice = result.sourceId + ' left unapplied. Your review is saved.';
+    await this.router.navigate(['../exceptions'], { relativeTo: this.route });
+  }
+  async stalePayment() {
+    this.basis = '';
+    const id = this.origin()?.id;
+    this.focusPayment.set(null);
+    this.eligible.set(null);
+    if (id) await this.fromCase(id);
+    if (!this.error())
+      this.error.set(
+        'Matching options changed. Check the updated payment and invoices before deciding again.',
+      );
+  }
   add() {
     this.searchOpen.set(true);
     this.lines.update((rows) => [...rows, this.emptyLine()]);
@@ -440,7 +606,18 @@ export class FinanceAllocate implements OnDestroy {
           invoice: fresh.get(row.invoice)?.remainingMinor === '0' ? '' : row.invoice,
         })),
       );
-      await Promise.all([this.lookup('payment', false), this.lookup('invoice', false)]);
+      const context = this.focusPayment();
+      if (context) {
+        const state = await this.api.current(this.id);
+        const updated = state.paymentContexts[context.payment.id];
+        if (updated && !updated.reviewed) {
+          this.focusPayment.set(updated);
+          await this.invoices(updated, 0);
+        } else {
+          this.focusPayment.set(null);
+          this.error.set('This payment has changed. Return to Review to check its status.');
+        }
+      } else await Promise.all([this.lookup('payment', false), this.lookup('invoice', false)]);
       if (!this.error())
         this.error.set(
           'The amount exceeds a balance or the workspace changed. Check the updated selections and preview again before confirming.',
@@ -481,12 +658,13 @@ export class FinanceAllocate implements OnDestroy {
       const source = this.origin()?.sourceExceptionId ?? null;
       const settlement = await this.api.allocate(
         this.id,
-        this.key.for([preview.revision, lines, actor, reason, source]),
+        this.key.for([preview.revision, preview.paymentReviewVersion, lines, actor, reason, source]),
         preview.revision,
         lines,
         actor,
         reason,
         source,
+        preview.paymentReviewVersion,
       );
       this.key.clear();
       this.review.set(null);

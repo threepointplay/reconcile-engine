@@ -65,7 +65,7 @@ class FileSlot {
         <p role="status">Checking import settings…</p>
       }
     } @else {
-      <details class="filter-panel" [open]="!source.trim()">
+      <details class="filter-panel" [open]="sourceChoiceRequired">
         <summary>Advanced import options · {{ source || 'Choose a source' }}</summary>
         <div class="source-line">
           <label class="field"
@@ -230,6 +230,7 @@ export class FinanceImport {
   readonly sourceError = signal('');
   sources: string[] = [];
   source = '';
+  sourceChoiceRequired = false;
   constructor() {
     void this.loadSources();
   }
@@ -245,6 +246,7 @@ export class FinanceImport {
           : this.sources.length
             ? ''
             : 'books';
+      this.sourceChoiceRequired = !this.source;
       this.loaded.set(true);
     } catch (error) {
       this.sourceError.set(messageFor(error));

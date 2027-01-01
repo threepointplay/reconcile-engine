@@ -22,3 +22,7 @@ Offline Maven verify and Spotless passed, 52 tests with zero failures or skips. 
 
 
 The final Java run passed all 53 tests and Spotless. Ranking now checks current eligible proposals before and after provider access, including when the saved group contains a held payment. The new advisory regression verifies abstention before contacting a provider for held cash. The offline acceptance copy is under .tools/p41-acceptance on ports 21645–21648. Next verify both local advisory modes and inspect final screenshots.
+
+## Offline verification
+
+The three new Edge scenarios passed with advisory off. They exercised the full acceptance fixture, a stale Leave form, custom reasons, individual group members and explicit source choice. Angular 13, production build, lint and final Prettier check passed. Verified the native acceptance helper starts an empty isolated instance at 127.0.0.1:21645 and stops it. After a complete test-stack restart, the original Harbour fixture retained five decisions and Review complete. Workspace and original run JSONL, payment reviews and payment CSV matched byte for byte. Next check final-e2e.log on the fresh finalbrowser database in mock mode and document results.

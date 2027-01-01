@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { messageFor, Page } from '../shared/api';
-import {PaymentReview} from './payment-review';
+import { PaymentReview } from './payment-review';
 import { Progress } from './persistent-workspace';
 import { LabelPipe, MinorPipe, Pagination } from '../shared/presentation';
 import {
@@ -17,7 +17,9 @@ import {
   ExceptionCase,
   FinanceApi,
   MatchRun,
-  Proposal,PaymentDecision,PaymentContext,
+  Proposal,
+  PaymentDecision,
+  PaymentContext,
   RequestKey,
   ReviewAction,
   ReviewCommand,
@@ -33,59 +35,76 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
     LabelPipe,
     MinorPipe,
     Pagination,
-    Progress,PaymentReview,
+    Progress,
+    PaymentReview,
     FinanceChanges,
     FinanceLines,
   ],
-  templateUrl:'./finance-exceptions.html',
+  templateUrl: './finance-exceptions.html',
 })
 export class FinanceExceptions {
   readonly id = workspaceId();
   readonly api = inject(FinanceApi);
   readonly current = signal<CurrentWork | null>(null);
   private readonly context = inject(AllocationContext);
-  editingPayment='';
-  showReviewed=false;
+  editingPayment = '';
+  chosenPayment = '';
+  showReviewed = false;
 
-  payments(item:ExceptionCase){
-    const contexts=this.current()?.paymentContexts;
-    return contexts ? item.related.filter(r=>r.kind==='payment').map(r=>contexts[r.id]).filter(Boolean):[];
+  payments(item: ExceptionCase) {
+    const contexts = this.current()?.paymentContexts;
+    return contexts
+      ? item.related
+          .filter((r) => r.kind === 'payment')
+          .map((r) => contexts[r.id])
+          .filter(Boolean)
+      : [];
   }
-  reviewed(){
-    return Object.values(this.current()?.paymentContexts??{}).filter(p=>p.reviewed);
+  reviewed() {
+    return Object.values(this.current()?.paymentContexts ?? {}).filter((p) => p.reviewed);
   }
-  explanation(item:ExceptionCase,p:PaymentContext){
-    if(!p.token||!p.customer) return this.friendly(item.message);
-    if(!p.openInvoices) return p.invoices?
-      'This customer’s '+p.payment.currency+' invoices are fully paid.':
-      'There are no '+p.payment.currency+' invoices for this customer yet.';
-    if(item.category==='UNAPPLIED_OVERPAYMENT')return 'The named invoices are paid. Check other open invoices before applying the rest.';
+  explanation(item: ExceptionCase, p: PaymentContext) {
+    if (!p.token || !p.customer) return this.friendly(item.message);
+    if (!p.openInvoices)
+      return p.invoices
+        ? 'This customer’s ' + p.payment.currency + ' invoices are fully paid.'
+        : 'There are no ' + p.payment.currency + ' invoices for this customer yet.';
+    if (item.category === 'UNAPPLIED_OVERPAYMENT')
+      return 'The named invoices are paid. Check other open invoices before applying the rest.';
     return this.friendly(item.message);
   }
-  async paymentSaved(decision?:PaymentDecision){
-    this.editingPayment='';
-    this.reason='';
+  async paymentSaved(decision?: PaymentDecision) {
+    this.chosenPayment = this.editingPayment = '';
+    this.reason = '';
     this.matched.set(null);
-    this.receipt=undefined;
+    this.receipt = undefined;
     this.saved.set('');
-    if(decision){
-      this.actor=decision.actor;
-      if(decision.action==='REOPEN'){
-        this.search=this.state='';
-        this.showReviewed=false;
+    if (decision) {
+      this.actor = decision.actor;
+      if (decision.action === 'REOPEN') {
+        this.search = this.state = '';
+        this.showReviewed = false;
       }
     }
-    await this.load(this.cases()?.page??0);
-    if(!decision){
-      this.error.set(this.error()||'This payment or its matching options changed. Check the refreshed records and decide again.');
+    await this.load(this.cases()?.page ?? 0);
+    if (!decision) {
+      this.error.set(
+        this.error() ||
+          'This payment or its matching options changed. Check the refreshed records and decide again.',
+      );
       this.focus('review-error');
       return;
     }
-    if(decision.action==='REOPEN'){
-      const target=this.cases()?.items.find(i=>i.related.some(r=>r.id===decision.paymentId));
-      if(target)this.active.set(target);
+    if (decision.action === 'REOPEN') {
+      const target = this.cases()?.items.find((i) => i.related.some((r) => r.id === decision.paymentId));
+      if (target) this.active.set(target);
     }
-    this.saved.set(decision.sourceId+(decision.action==='REOPEN'?' reopened for review.':' left unapplied. Your review is saved.'));
+    this.saved.set(
+      decision.sourceId +
+        (decision.action === 'REOPEN'
+          ? ' reopened for review.'
+          : ' left unapplied. Your review is saved.'),
+    );
     this.focus('decision-saved');
   }
   readonly matched = signal<MatchRun | null>(null);
@@ -114,6 +133,9 @@ export class FinanceExceptions {
       .replaceAll('source namespace', 'source')
       .replaceAll('association with remittance evidence', 'match against your records');
   }
+  recordName(item: ExceptionCase, id: string) {
+    return item.related.find((r) => r.id === id)?.sourceId;
+  }
   question(item: ExceptionCase, candidate: Proposal, index: number) {
     if (item.proposals.length !== 1 || candidate.lines.length !== 1) return 'Match ' + (index + 1);
     const line = candidate.lines[0];
@@ -134,6 +156,7 @@ export class FinanceExceptions {
     requestAnimationFrame(() => document.getElementById(id)?.focus());
   }
   next() {
+    this.matched.set(null);
     const item = this.active() ?? this.cases()?.items[0];
     if (item) this.open(item);
   }
@@ -150,7 +173,7 @@ export class FinanceExceptions {
   private async initialize(selected: string | null, result: string | null) {
     const request = ++this.query;
     this.run = selected ?? '';
-    this.showReviewed=!selected && this.route.snapshot.queryParamMap.has('reviewed');
+    this.showReviewed = !selected && this.route.snapshot.queryParamMap.has('reviewed');
     this.matched.set(null);
     if (selected) this.receipt = undefined;
     this.reason = '';
@@ -160,7 +183,7 @@ export class FinanceExceptions {
     this.balancePreview.set(null);
     this.current.set(null);
     this.saved.set(this.context.notice);
-    this.context.notice='';
+    this.context.notice = '';
     this.error.set('');
     this.search = this.prior?.search ?? '';
     this.state = this.prior?.state ?? '';
@@ -196,7 +219,7 @@ export class FinanceExceptions {
     const selected = this.active()?.id ?? this.prior?.selected;
     const scroll = this.prior?.scroll ?? document.getElementById('review-list')?.scrollTop ?? 0;
     this.prior = undefined;
-    this.editingPayment='';
+    this.chosenPayment = this.editingPayment = '';
     this.active.set(null);
     this.balancePreview.set(null);
     this.advice.set(null);
@@ -216,7 +239,8 @@ export class FinanceExceptions {
           .filter((item) => !this.state || item.status === this.state)
           .filter((item) =>
             [
-              item.category,new LabelPipe().transform(item.category),
+              item.category,
+              new LabelPipe().transform(item.category),
               item.category.replaceAll('_', ' '),
               item.message,
               ...item.related.flatMap((r) => [r.sourceId, r.customer ?? '', r.date]),
@@ -275,14 +299,14 @@ export class FinanceExceptions {
   }
 
   open(item: ExceptionCase) {
+    this.matched.set(null);
     if (this.active()?.id === item.id && !this.receipt) {
       this.focus('case-heading');
       return;
     }
     this.receipt = undefined;
-    this.matched.set(null);
     this.focus('case-heading');
-    this.editingPayment='';
+    this.chosenPayment = this.editingPayment = '';
     this.active.set(item);
     this.balancePreview.set(null);
     this.advice.set(null);
@@ -299,13 +323,21 @@ export class FinanceExceptions {
 
   async requestAdvice() {
     const item = this.active();
-    if (!item?.sourceExceptionId) return;
+    if (
+      !item?.sourceExceptionId ||
+      this.advising() ||
+      this.busy() ||
+      this.run ||
+      item.reviewState !== 'OPEN'
+    )
+      return;
     this.advising.set(true);
     this.advice.set(null);
     this.error.set('');
     try {
       const result = await this.api.advice(this.id, item.sourceExceptionId);
-      if (this.active() === item && result.ranked.every(id=>item.proposals.some(p=>p.id===id))) this.advice.set(result);
+      if (this.active() === item && result.ranked.every((id) => item.proposals.some((p) => p.id === id)))
+        this.advice.set(result);
     } catch (error) {
       this.error.set(messageFor(error));
     } finally {
@@ -360,7 +392,7 @@ export class FinanceExceptions {
     if (action === 'CONFIRM' && (!preview || preview.proposalId !== candidate?.id)) return;
     const command: ReviewCommand = {
       action,
-      paymentReviewVersion:action==='CONFIRM'?preview?.value.paymentReviewVersion:undefined,
+      paymentReviewVersion: action === 'CONFIRM' ? preview?.value.paymentReviewVersion : undefined,
       proposalId: candidate?.id ?? null,
       expectedRevision: action === 'CONFIRM' ? (preview?.value.revision ?? null) : null,
       actor: this.actor.trim(),
@@ -393,11 +425,7 @@ export class FinanceExceptions {
       this.advice.set(null);
       this.reason = '';
       await this.load(this.cases()?.page ?? 0);
-      this.saved.set(
-        action === 'CONFIRM'
-          ? 'Match confirmed and allocation saved.'
-          : 'Review decision recorded.',
-      );
+      this.saved.set(action === 'CONFIRM' ? '' : 'Review decision recorded.');
       if (this.receipt) this.focus('receipt');
     } catch (error) {
       await this.recover(error);

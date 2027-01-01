@@ -1,440 +1,541 @@
 <div class="section-heading">
-      <h2 id="queue-heading">{{ run ? 'Historical cases' : 'Payments to review' }}</h2>
-      @if (!run) {
-        <a routerLink="../allocate">Manual allocation</a>
-      } @else {
-        <a routerLink=".">Return to payments to review</a>
+  <h2 id="queue-heading">{{ run ? 'Historical cases' : 'Payments to review' }}</h2>
+  @if (!run) {
+    <a routerLink="../allocate">Manual allocation</a>
+  } @else {
+    <a routerLink=".">Return to payments to review</a>
+  }
+</div>
+@if (run) {
+  <p class="notice">
+    This is the original matching evidence with recorded decisions. Amounts may have changed since then.
+  </p>
+}
+@if (matched(); as result) {
+  <section role="status" class="prompt match-result">
+    <div class="step">
+      @if (result.snapshot.automaticAllocations) {
+        <img src="reviewed.svg" alt="" width="48" height="48" class="little-check" />
       }
+      <div>
+        @if (result.snapshot.automaticAllocations && current()?.counts?.total) {
+          <h2>That’s a good start.</h2>
+        }
+        <p>
+          @if (!result.autoReferences) {
+            Review only. No payments applied.
+          } @else if (!result.snapshot.automaticAllocations) {
+            @if (current()?.counts?.actionable) {
+              Ready for review. No payments were applied automatically.
+            } @else {
+              Matching saved. No payments were applied automatically.
+            }
+          } @else {
+            <span
+              >Applied automatically on {{ result.createdAt | date: 'short' }} ·
+              @if (current(); as state) {
+                @if (state.latestRunId === result.id) {
+                  @for (
+                    amount of state.latestAutomaticAmounts;
+                    track amount.currency;
+                    let last = $last
+                  ) {
+                    <strong>{{ amount.amountMinor | minor: amount.currency }}</strong
+                    >{{ last ? ' · ' : ' and ' }}
+                  }
+                } @else {
+                  {{ result.snapshot.automaticAllocations }} allocation lines
+                }
+              }
+            </span>
+          }
+          {{ result.snapshot.recordLimitReached ? 'Some records could not be assessed.' : '' }}
+          <a routerLink="../audit" fragment="runs">See matching history</a>
+        </p>
+      </div>
     </div>
-    @if (run) {
-      <p class="notice">
-        This is the original matching evidence with recorded decisions. Amounts may have changed since
-        then.
+    @if (current(); as state) {
+      @if (state.counts.total && result.snapshot.automaticAllocations) {
+        <button class="button primary" (click)="next()">
+          Review {{ state.counts.total }} {{ state.counts.total === 1 ? 'item' : 'items' }}
+        </button>
+      }
+    }
+  </section>
+}
+@if (error()) {
+  <p class="notice danger" role="alert" tabindex="-1" id="review-error">{{ error() }}</p>
+}
+@if (saved()) {
+  <p class="notice success" role="status" tabindex="-1" id="decision-saved">
+    {{ saved() }} <a routerLink="../audit" fragment="decisions">View decisions</a>
+  </p>
+}
+@if (receipt; as result) {
+  <section class="panel inset receipt" tabindex="-1" id="receipt">
+    <div class="section-heading">
+      <h2 role="status">Allocation saved</h2>
+      <a routerLink="../audit">View history</a>
+    </div>
+    @for (line of result.settlement.lines; track $index) {
+      <p>
+        <strong>{{ line.amountMinor | minor: line.currency }}</strong> applied from
+        {{ line.paymentSourceId }} to {{ line.invoiceSourceId }}
       </p>
     }
-    @if (matched(); as result) {
-      <section role="status" class="prompt match-result">
- <div class="step">
- @if(result.snapshot.automaticAllocations){<img src="reviewed.svg" alt="" width="48" height="48" class="little-check"/>}
- <div>
- @if(result.snapshot.automaticAllocations && current()?.counts?.total){<h2>That’s a good start.</h2>}
- <p>
-        @if (!result.autoReferences) {
-          Review only. No payments applied.
-        } @else if (!result.snapshot.automaticAllocations) {
-          @if (current()?.counts?.actionable) {
-            Ready for review. No payments were applied automatically.
-          } @else {
-            Matching saved. No payments were applied automatically.
-          }
-        } @else {
-          <span
-            >Applied automatically on {{ result.createdAt | date: 'short' }} ·
-            @if (current(); as state) {
-              @if (state.latestRunId === result.id) {
-                @for (amount of state.latestAutomaticAmounts; track amount.currency) {
-                  <strong>{{ amount.amountMinor | minor: amount.currency }} </strong>
-                }
-              } @else {
-                {{ result.snapshot.automaticAllocations }} allocation lines
-              }
-            }
-          </span>
-        }
-        {{ result.snapshot.recordLimitReached ? 'Some records could not be assessed.' : '' }}
-        <a routerLink="../audit" fragment="runs">See matching history</a>
-      </p></div></div>
-      @if(current();as state){
-        @if(state.counts.total){<button class="button primary" (click)="next()">Review {{state.counts.total}} {{state.counts.total===1?'item':'items'}}</button>}
-      }
-      </section>
+    <p class="hint">Remaining balances at the time of posting</p>
+    <app-finance-changes [value]="result.balances" [committed]="true" />
+    @if (cases()?.items?.length) {
+      <button class="button primary" (click)="next()">Review next</button>
     }
-    @if (error()) {
-      <p class="notice danger" role="alert" tabindex="-1" id="review-error">{{ error() }}</p>
-    }
-    @if (saved()) {
-      <p class="notice success" role="status" tabindex="-1" id="decision-saved">{{ saved() }}
- <a routerLink="../audit" fragment="decisions">View decisions</a></p>
-    }
-    @if (receipt; as result) {
-      <section class="panel inset receipt" tabindex="-1" id="receipt">
-        <div class="section-heading">
-          <h2 role="status">Allocation saved</h2>
-          <a routerLink="../audit">View history</a>
-        </div>
-        @for (line of result.settlement.lines; track $index) {
+  </section>
+}
+@if (current(); as snapshot) {
+  <app-progress [state]="snapshot" [compact]="!snapshot.reviewComplete" />
+  @if (reviewed().length || showReviewed) {
+    <details class="filter-panel" [open]="showReviewed">
+      <summary>Reviewed payments · {{ reviewed().length }} left unapplied</summary>
+      @for (p of reviewed(); track p.payment.id) {
+        <section class="panel inset form-stack">
+          <h3>
+            <a routerLink="../payments" [queryParams]="{ record: p.payment.id }">{{
+              p.payment.sourceId
+            }}</a>
+            · {{ p.customer }} · {{ p.payment.remainingMinor | minor: p.payment.currency }} unapplied
+          </h3>
           <p>
-            <strong>{{ line.amountMinor | minor: line.currency }}</strong> applied from
-            {{ line.paymentSourceId }} to {{ line.invoiceSourceId }}
+            {{ p.reviewed?.reason }} · {{ p.reviewed?.actor }} ·
+            {{ p.reviewed?.createdAt | date: 'medium' }}
           </p>
-        }
-        <p class="hint">Remaining balances at the time of posting</p>
-        <app-finance-changes [value]="result.balances" [committed]="true" />
-        @if (cases()?.items?.length) {
-          <button class="button primary" (click)="next()">Review next</button>
-        }
-      </section>
-    }
-    @if (current(); as snapshot) {
-      <app-progress [state]="snapshot" [compact]="!snapshot.reviewComplete" />
- @if(reviewed().length||showReviewed){
-   <details class="filter-panel" [open]="showReviewed">
-     <summary>Reviewed payments · {{reviewed().length}} left unapplied</summary>
-     @for(p of reviewed();track p.payment.id){
-       <section class="panel inset form-stack">
-        <h3><a routerLink="../payments" [queryParams]="{record:p.payment.id}">{{p.payment.sourceId}}</a> · {{p.customer}} · {{p.payment.remainingMinor|minor:p.payment.currency}} unapplied</h3>
-        <p>{{p.reviewed?.reason}} · {{p.reviewed?.actor}} · {{p.reviewed?.createdAt | date:'medium'}}</p>
-        <app-payment-review [payment]="p" [reviewer]="actor" [disabled]="busy()" (saved)="paymentSaved($event)" (stale)="paymentSaved()" />
-       </section>
-     }@empty{<p>No payments are currently marked as reviewed and unapplied.</p>}
-   </details>
- }
-    }
-    @if (busy()) {
-      <p role="status">Checking your review…</p>
-    }
-    @if (runs(); as history) {
-      <details
-        class="filter-panel"
-        [open]="!!run || !!state || !!search"
-      >
-        <summary>Search, filters and past matches</summary>
-        <form class="finance-filters review-tools" (ngSubmit)="load(0)">
-          <label class="field"
-            >Search<input
-              type="search"
-              placeholder="Customer, number or issue"
-              name="search"
-              [(ngModel)]="search"
-              maxlength="256"
-          /></label>
-          <label class="field"
-            >Filter<select name="state" [(ngModel)]="state">
-              <option value="">All items</option>
-              @if (!run) {
-                <option value="ACTIONABLE">Ready to review</option>
-                <option value="BLOCKED">Blocked</option>
-                <option value="UNASSESSED">Unassessed</option>
-              } @else {
-                <option value="OPEN">Open</option>
-                <option value="CONFIRMED">Confirmed</option>
-                <option value="REJECTED">Rejected</option>
-                <option value="DISMISSED">Dismissed</option>
-              }
-            </select></label
-          >
-          @if (history.items.length) {
-            <label class="field"
-              >View
-              <select [disabled]="busy()" name="run" [ngModel]="run" (ngModelChange)="selectRun($event)">
-                <option value="">Payments to review</option>
-                @for (entry of history.items; track entry.id) {
-                  <option [value]="entry.id">
-                    {{ entry.createdAt | date: 'medium' }} · {{ entry.snapshot.exceptions }} cases
-                  </option>
-                }
-              </select>
-            </label>
+          <app-payment-review
+            [payment]="p"
+            [reviewer]="actor"
+            [disabled]="busy()"
+            (saved)="paymentSaved($event)"
+            (stale)="paymentSaved()"
+          />
+        </section>
+      } @empty {
+        <p>No payments are currently marked as reviewed and unapplied.</p>
+      }
+    </details>
+  }
+}
+@if (busy()) {
+  <p role="status">Checking your review…</p>
+}
+@if (runs(); as history) {
+  <details class="filter-panel" [open]="!!run || !!state || !!search">
+    <summary>Search, filters and past matches</summary>
+    <form class="finance-filters review-tools" (ngSubmit)="load(0)">
+      <label class="field"
+        >Search<input
+          type="search"
+          placeholder="Customer, number or issue"
+          name="search"
+          [(ngModel)]="search"
+          maxlength="256"
+      /></label>
+      <label class="field"
+        >Filter<select name="state" [(ngModel)]="state">
+          <option value="">All items</option>
+          @if (!run) {
+            <option value="ACTIONABLE">Ready to review</option>
+            <option value="BLOCKED">Blocked</option>
+            <option value="UNASSESSED">Unassessed</option>
+          } @else {
+            <option value="OPEN">Open</option>
+            <option value="CONFIRMED">Confirmed</option>
+            <option value="REJECTED">Rejected</option>
+            <option value="DISMISSED">Dismissed</option>
           }
-          <button class="button" [disabled]="busy()">Apply filters</button>
-        </form>
-      </details>
-      @if (cases(); as queue) {
-        @if (queue.items.length) {
-          <div class="review-grid">
-            <section class="panel review-list" aria-label="Review items" id="review-list">
-              <table>
-                <tbody>
-                  @for (item of queue.items; track item.id) {
-                    <tr [class.chosen]="active()?.id === item.id">
-                      <th scope="row">
-                        <button
-                          type="button"
-                          class="pick"
-                          [attr.aria-description]="recordSummary(item)"
-                          [attr.aria-pressed]="active()?.id === item.id"
-                          [attr.aria-label]="item.category | label"
-                          [disabled]="busy()"
-                          (click)="open(item)"
+        </select></label
+      >
+      @if (history.items.length) {
+        <label class="field"
+          >View
+          <select [disabled]="busy()" name="run" [ngModel]="run" (ngModelChange)="selectRun($event)">
+            <option value="">Payments to review</option>
+            @for (entry of history.items; track entry.id) {
+              <option [value]="entry.id">
+                {{ entry.createdAt | date: 'medium' }} · {{ entry.snapshot.exceptions }} cases
+              </option>
+            }
+          </select>
+        </label>
+      }
+      <button class="button" [disabled]="busy()">Apply filters</button>
+    </form>
+  </details>
+  @if (cases(); as queue) {
+    @if (queue.items.length) {
+      <div class="review-grid">
+        <section class="panel review-list" aria-label="Review items" id="review-list">
+          <table>
+            <tbody>
+              @for (item of queue.items; track item.id) {
+                <tr [class.chosen]="active()?.id === item.id">
+                  <th scope="row">
+                    <button
+                      type="button"
+                      class="pick"
+                      [attr.aria-description]="recordSummary(item)"
+                      [attr.aria-pressed]="active()?.id === item.id"
+                      [attr.aria-label]="item.category | label"
+                      [disabled]="busy()"
+                      (click)="open(item)"
+                    >
+                      @if (item.related[0]; as first) {
+                        <strong
+                          >{{ first.customer || first.sourceId }} ·
+                          {{ first.remainingMinor | minor: first.currency }}</strong
                         >
-                          @if (item.related[0]; as first) {
-                            <strong
-                              >{{ first.customer || first.sourceId }} ·
-                              {{ first.remainingMinor | minor: first.currency }}</strong
-                            >
-                            <small>{{ first.date }} · {{ recordSummary(item) }}</small>
-                          }
-                          <span>{{ item.category | label }}</span>
-                          @if (item.status && item.status !== 'ACTIONABLE') {
-                            <small>{{ item.status | label }}</small>
-                          }
-                        </button>
-                      </th>
-                      @if (run) {
-                        <td>{{ item.reviewState | label }}</td>
+                        <small>{{ first.date }} · {{ recordSummary(item) }}</small>
                       }
-                    </tr>
+                      <span>{{ item.category | label }}</span>
+                      @if (item.status && item.status !== 'ACTIONABLE') {
+                        <small>{{ item.status | label }}</small>
+                      }
+                    </button>
+                  </th>
+                  @if (run) {
+                    <td>{{ item.reviewState | label }}</td>
                   }
-                </tbody>
-              </table>
-              <app-pagination
-                [page]="queue.page"
-                [size]="queue.size"
-                [total]="queue.total"
-                (pageChange)="load($event)"
-              />
-            </section>
-            @for (item of active() ? [active()!] : []; track item.id) {
-              <section class="panel form-stack inset review-detail" aria-labelledby="case-heading">
-                @let cash=payments(item);
-                @let single=cash.length===1?cash[0]:null;
-                @let noInvoices=single?.token && !single?.openInvoices;
-                <div class="payment-heading">
-                  <h2 tabindex="-1" id="case-heading">
-                    @if(single){
-                      {{single.customer||'Payment'}} · {{single.payment.sourceId}} <small>{{single.payment.date}}</small>
-                    }@else{
-                      {{item.category|label}} {{cash.length>1?'· '+cash.length+' payments':''}}
-                    }
-                  </h2>
-                  @if(single){
-                    <strong class="cash">{{single.payment.remainingMinor |minor:single.payment.currency}}</strong>
-                    <span class="hint">Remaining payment</span>
-                    <p class="issue">{{item.category|label}}</p>
-                    @if(!item.proposals.length || noInvoices || item.category==='COMPETING_REFERENCES'){
-                      <p>{{explanation(item,single)}}</p>
-                    }
-                    @if(noInvoices){<p class="hint">You can leave this payment unapplied until another invoice is available.</p>}
-                  }@else{<p class="hint">{{friendly(item.message)}}</p>}
-                </div>
-                @if (!run && canAllocate(item)) {
-                  <div class="finance-actions">
-                    @for(p of cash;track p.payment.id){
-                      @if(p.token && (!editingPayment||editingPayment===p.payment.id)){
-                      @if(cash.length>1){<span>{{p.payment.sourceId}} · {{p.payment.remainingMinor|minor:p.payment.currency}}</span>}
-                      <app-payment-review [payment]="p" [reviewer]="actor" [primary]="!!noInvoices" [disabled]="busy()"
-                        (editingChange)="editingPayment=$event?p.payment.id:'';balancePreview.set(null)"
-                        (saved)="paymentSaved($event)" (stale)="paymentSaved()" />
-                      }
-                    }
-                    @if(!editingPayment){
-                    <a [class]="!noInvoices && (!item.proposals.length||item.reviewState!=='OPEN')?'button compact primary':'link'" routerLink="../allocate"
-                    [queryParams]="{case:item.id}" (click)="remember(item)">Match manually</a>
-                    }
-                  </div>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <app-pagination
+            [page]="queue.page"
+            [size]="queue.size"
+            [total]="queue.total"
+            (pageChange)="load($event)"
+          />
+        </section>
+        @for (item of active() ? [active()!] : []; track item.id) {
+          <section class="panel form-stack inset review-detail" aria-labelledby="case-heading">
+            @let cash = payments(item);
+            @let single = cash.length === 1 ? cash[0] : null;
+            @let noInvoices = single?.token && !single?.openInvoices;
+            <div class="payment-heading">
+              <h2 tabindex="-1" id="case-heading">
+                @if (single) {
+                  {{ single.customer || 'Payment' }} · {{ single.payment.sourceId }}
+                  <small>{{ single.payment.date }}</small>
+                } @else {
+                  {{ item.category | label }}
+                  {{ cash.length > 1 ? '· ' + cash.length + ' payments' : '' }}
                 }
-                @if(!editingPayment){
-                @if(!run && item.reviewState==='OPEN' && item.proposals.length){
-                  <details class="advisory">
-                    <summary>Optional advice on these matches</summary>
-                                        <p class="hint">
-                      Request a ranking only if you want a second opinion. In live mode your configured provider receives match labels, evidence types, line counts and date gaps. No names, record numbers or amounts are sent. Advice never applies money. Verify the evidence yourself.
-                    </p>
-                    @if (!run && item.reviewState === 'OPEN' && item.proposals.length) {
-                      <div class="finance-actions">
-                        <button
-                          class="button"
-                          type="button"
-                          [disabled]="advising() || busy()"
-                          (click)="requestAdvice()"
-                        >
-                          {{ advising() ? 'Requesting advisory…' : 'Request advisory ranking' }}
-                        </button>
-                      </div>
-                      @if (advice(); as result) {
-                        <div class="notice" role="status">
-                          @if (result.mode === 'mock') {
-                            <strong>Simulated advisory</strong>
-                          } @else if (result.mode === 'live') {
-                            <strong>Model advisory</strong>
-                          }
-                          @switch (result.status) {
-                            @case ('recommended') {
-                              <p>
-                                Suggested order {{ rankLabels(item, result) }}. Verify against the
-                                remittance.
-                              </p>
-                            }
-                            @case ('abstained') {
-                              <p>No match recommended. {{ result.reason | label }}</p>
-                            }
-                            @case ('disabled') {
-                              <p>Advisory ranking is disabled.</p>
-                            }
-                            @case ('unavailable') {
-                              <p>
-                                Advisory ranking is unavailable. The evidence and review controls are
-                                available.
-                              </p>
-                            }
-                          }
-                        </div>
-                      }
-                    }
-
-                  </details>
+              </h2>
+              @if (single) {
+                <strong class="cash">{{
+                  single.payment.remainingMinor | minor: single.payment.currency
+                }}</strong>
+                <span class="hint">Remaining payment</span>
+                <span class="issue"> · {{ item.category | label }}</span>
+                @if (!item.proposals.length || noInvoices || item.category === 'COMPETING_REFERENCES') {
+                  <p>{{ explanation(item, single) }}</p>
                 }
-                @if (item.proposals.length > 1) {
-                  <p>
-                    Compare each payment and invoice below. Choose only the lines your records support.
+                @if (noInvoices) {
+                  <p class="hint">
+                    You can leave this payment unapplied until another invoice is available.
                   </p>
                 }
-                @for (candidate of item.proposals; track candidate.id ?? $index; let index = $index) {
-                  <section class="finance-candidate" [attr.aria-label]="'Proposal ' + (index + 1)">
-                    <h3>{{ question(item, candidate, index) }}</h3>
-                    <p>
-                      {{ friendly(candidate.evidence) }}
-                      @if (candidate.decision) {
-                        · {{ candidate.decision | label }} decision recorded
-                      }
-                    </p>
+              } @else {
+                <p class="hint">{{ friendly(item.message) }}</p>
+              }
+            </div>
+            @if (!editingPayment) {
+              @if (item.proposals.length > 1) {
+                <p>
+                  Compare each payment and invoice below. Choose only the lines your records support.
+                </p>
+              }
+              @for (candidate of item.proposals; track candidate.id ?? $index; let index = $index) {
+                <section class="finance-candidate" [attr.aria-label]="'Proposal ' + (index + 1)">
+                  <h3>{{ question(item, candidate, index) }}</h3>
+                  <p>
+                    {{ friendly(candidate.evidence) }}
+                    @if (candidate.decision) {
+                      · {{ candidate.decision | label }} decision recorded
+                    }
+                  </p>
+                  @if (candidate.lines.length > 1 || run) {
                     <app-finance-lines
                       [workspace]="id"
                       [lines]="candidate.lines"
                       [records]="item.related"
                     />
-                    @if (!run && item.reviewState === 'OPEN' && candidate.id && !candidate.decision) {
-                      <div class="finance-actions">
-                        <button
-                          class="button compact"
-                          [class.primary]="item.proposals.length === 1 && !balancePreview()"
-                          type="button"
-                          [disabled]="busy()"
-                          (click)="preview(candidate)"
-                        >
-                          Review match{{item.proposals.length>1?' '+(index+1):''}}
-                        </button>
-                        <button
-                          class="button compact"
-                          type="button"
-                          [disabled]="!canReview()"
-                          (click)="review('REJECT', candidate)"
-                        >
-                          Not the right match{{item.proposals.length>1?' · '+(index+1):''}}
-                        </button>
-                      </div>
-                    }
-                  </section>
-                }
-
-                @if (!run && (item.reviewState === 'OPEN' || reason)) {
-                  <div class="field-grid">
-                    <label class="field"
-                      >Reviewed by<input maxlength="120" [(ngModel)]="actor" required
-                    /></label>
-                    <label class="field"
-                      >Review reason<textarea
-                        rows="2"
-                        maxlength="2000"
-                        [(ngModel)]="reason"
-                        required
-                      ></textarea>
-                    </label>
-                  </div>
-                }
-
-                @if (balancePreview(); as preview) {
-                  <h3 id="proposal-preview" tabindex="-1">Check remaining balances</h3>
-                  <app-finance-changes [value]="preview.value" />
-                  @for (candidate of item.proposals; track $index) {
-                    @if (candidate.id === preview.proposalId) {
-                      <button
-                        class="button primary"
-                        [disabled]="!canReview()"
-                        (click)="review('CONFIRM', candidate)"
+                  } @else {
+                    <div class="match-line">
+                      <a
+                        routerLink="../payments"
+                        [queryParams]="{ record: candidate.lines[0].paymentId }"
+                        >{{ recordName(item, candidate.lines[0].paymentId) }}</a
                       >
-                        Confirm match{{item.proposals.length>1?' '+($index+1):''}}
+                      →
+                      <a
+                        routerLink="../invoices"
+                        [queryParams]="{ record: candidate.lines[0].invoiceId }"
+                        >{{ recordName(item, candidate.lines[0].invoiceId) }}</a
+                      >
+                      · {{ candidate.lines[0].amountMinor | minor: item.related[0].currency }}
+                    </div>
+                  }
+                  @if (!run && item.reviewState === 'OPEN' && candidate.id && !candidate.decision) {
+                    <div class="finance-actions">
+                      <button
+                        class="button compact"
+                        [class.primary]="item.proposals.length === 1 && !balancePreview()"
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="preview(candidate)"
+                      >
+                        Review match{{ item.proposals.length > 1 ? ' ' + (index + 1) : '' }}
                       </button>
-                    }
+                      <button
+                        class="button compact"
+                        type="button"
+                        [disabled]="!canReview()"
+                        (click)="review('REJECT', candidate)"
+                      >
+                        Not the right match{{ item.proposals.length > 1 ? ' · ' + (index + 1) : '' }}
+                      </button>
+                    </div>
+                  }
+                </section>
+              }
+
+              @if (!run && item.reviewState === 'OPEN' && item.proposals.length) {
+                <details class="advisory">
+                  <summary>Optional advice on these matches</summary>
+                  <p class="hint">
+                    Request a ranking only if you want a second opinion. In live mode your configured
+                    provider receives match labels, evidence types, line counts and date gaps. No names,
+                    record numbers or amounts are sent. Advice never applies money. Verify the evidence
+                    yourself.
+                  </p>
+                  <div class="finance-actions">
+                    <button
+                      class="button"
+                      type="button"
+                      [disabled]="advising() || busy()"
+                      (click)="requestAdvice()"
+                    >
+                      {{ advising() ? 'Requesting advisory…' : 'Request advisory ranking' }}
+                    </button>
+                  </div>
+                  @if (advice(); as result) {
+                    <div class="notice" role="status">
+                      @if (result.mode === 'mock') {
+                        <strong>Simulated advisory</strong>
+                      } @else if (result.mode === 'live') {
+                        <strong>Model advisory</strong>
+                      }
+                      @switch (result.status) {
+                        @case ('recommended') {
+                          <p>
+                            Suggested order {{ rankLabels(item, result) }}. Verify against the
+                            remittance.
+                          </p>
+                        }
+                        @case ('abstained') {
+                          <p>No match recommended. {{ result.reason | label }}</p>
+                        }
+                        @case ('disabled') {
+                          <p>Advisory ranking is disabled.</p>
+                        }
+                        @case ('unavailable') {
+                          <p>
+                            Advisory ranking is unavailable. The evidence and review controls are
+                            available.
+                          </p>
+                        }
+                      }
+                    </div>
+                  }
+                </details>
+              }
+            }
+            @if (!run && canAllocate(item)) {
+              <div class="finance-actions" [class.group-payments]="cash.length > 1">
+                @if (cash.length > 1 && cash[0].token && !editingPayment) {
+                  <label class="field"
+                    >Leave one payment unapplied
+                    <select [(ngModel)]="chosenPayment">
+                      <option value="">Choose a payment</option>
+                      @for (p of cash; track p.payment.id) {
+                        <option [value]="p.payment.id">
+                          {{ p.payment.sourceId }} · {{ p.payment.date }} ·
+                          {{ p.payment.remainingMinor | minor: p.payment.currency }}
+                        </option>
+                      }
+                    </select></label
+                  >
+                }
+                @for (p of cash; track p.payment.id) {
+                  @if (p.token && (cash.length === 1 || chosenPayment === p.payment.id)) {
+                    <app-payment-review
+                      [payment]="p"
+                      [reviewer]="actor"
+                      [primary]="!!noInvoices"
+                      [disabled]="busy()"
+                      (editingChange)="
+                        editingPayment = $event ? p.payment.id : ''; balancePreview.set(null)
+                      "
+                      (saved)="paymentSaved($event)"
+                      (stale)="paymentSaved()"
+                    />
                   }
                 }
-                }
-                @if (item.related.length) {
-                  <details [open]="!single && item.proposals.length === 0">
-                    <summary>
-                      {{ run ? 'Source records at the time of the run' : 'Related invoices and payments' }}
-                    </summary>
-                    <div class="table-scroll evidence">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th scope="col">Record</th>
-                            <th scope="col">Type</th>
-                            <th scope="col">Customer</th>
-                            <th scope="col">Date</th>
-                            <th scope="col">{{ run ? 'Remaining at run' : 'Remaining now' }}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (record of item.related; track record.id) {
-                            <tr>
-                              <th scope="row">
-                                <a
-                                  [routerLink]="[
-                                    '../',
-                                    record.kind === 'invoice' ? 'invoices' : 'payments',
-                                  ]"
-                                  [queryParams]="{ record: record.id }"
-                                  >{{ record.sourceId }}</a
-                                >
-                              </th>
-                              <td>{{ record.kind | label }}</td>
-                              <td>{{ record.customer || '—' }}</td>
-                              <td>{{ record.date }}</td>
-                              <td>{{ record.remainingMinor | minor: record.currency }}</td>
-                            </tr>
-                          }
-                        </tbody>
-                      </table>
-                    </div>
-                  </details>
-                }
-
-                @if (!run && item.reviewState === 'CURRENT' && item.proposals.length) {
-                  <p class="hint">
-                    These suggestions use today’s balances. Check your records and enter a manual
-                    allocation to apply one.
-                  </p>
-                }
-                @if (!run && !editingPayment && item.reviewState === 'OPEN') {
-                  <details>
-                    <summary>Other review options</summary>
-                    <p class="hint">
-                      This closes only the saved case. Remaining money and source issues stay
-                      visible.
-                    </p>
-                    <button
-                      class="button compact"
-                      [disabled]="!canReview()"
-                      (click)="review('DISMISS', null)"
-                    >
-                      Close saved case
-                    </button>
-                  </details>
-                }
-                @if (!run && item.category.startsWith('IMPORT_')) {
-                  <a routerLink="../audit" fragment="imports">Check import history</a>
-                  <a [href]="api.url(id) + '/imports/' + item.id + '/source'" download
-                    >Download rejected file</a
+                @if (!editingPayment) {
+                  <a
+                    [class]="
+                      !noInvoices && (!item.proposals.length || item.reviewState !== 'OPEN')
+                        ? 'button compact primary'
+                        : 'link'
+                    "
+                    routerLink="../allocate"
+                    [queryParams]="{ case: item.id }"
+                    (click)="remember(item)"
+                    >Match manually</a
                   >
-                  <p class="hint">
-                    Original file, unchanged. Check the source before opening. This evidence stays in
-                    Review after a correction.
-                  </p>
                 }
-              </section>
+              </div>
             }
-          </div>
-        } @else if (!run && !search.trim() && !state && current(); as empty) {
-          @if(!empty.reviewComplete){
-            <p>Check your balances or bring in the next file. <a routerLink="../imports">Import records</a></p>
-          }
-        } @else {
-          <p class="hint">No items match this view.</p>
+            @if (!editingPayment) {
+              @if (
+                !run &&
+                ((item.reviewState === 'OPEN' && item.proposals.length) ||
+                  (reason && item.reviewState !== 'OPEN'))
+              ) {
+                <div class="field-grid">
+                  <label class="field"
+                    >Reviewed by<input maxlength="120" [(ngModel)]="actor" required
+                  /></label>
+                  <label class="field"
+                    >Review reason<textarea
+                      rows="2"
+                      maxlength="2000"
+                      [(ngModel)]="reason"
+                      required
+                    ></textarea>
+                  </label>
+                </div>
+              }
+
+              @if (balancePreview(); as preview) {
+                <h3 id="proposal-preview" tabindex="-1">Check remaining balances</h3>
+                <app-finance-changes [value]="preview.value" />
+                @for (candidate of item.proposals; track $index) {
+                  @if (candidate.id === preview.proposalId) {
+                    <button
+                      class="button primary"
+                      [disabled]="!canReview()"
+                      (click)="review('CONFIRM', candidate)"
+                    >
+                      Confirm match{{ item.proposals.length > 1 ? ' ' + ($index + 1) : '' }}
+                    </button>
+                  }
+                }
+              }
+            }
+            @if (item.related.length) {
+              <details [open]="!single && item.proposals.length === 0">
+                <summary>
+                  {{ run ? 'Source records at the time of the run' : 'Related invoices and payments' }}
+                </summary>
+                <div class="table-scroll evidence">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Record</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Customer</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">{{ run ? 'Remaining at run' : 'Remaining now' }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (record of item.related; track record.id) {
+                        <tr>
+                          <th scope="row">
+                            <a
+                              [routerLink]="['../', record.kind === 'invoice' ? 'invoices' : 'payments']"
+                              [queryParams]="{ record: record.id }"
+                              >{{ record.sourceId }}</a
+                            >
+                          </th>
+                          <td>{{ record.kind | label }}</td>
+                          <td>{{ record.customer || '—' }}</td>
+                          <td>{{ record.date }}</td>
+                          <td>{{ record.remainingMinor | minor: record.currency }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            }
+
+            @if (!run && !editingPayment && item.reviewState === 'CURRENT' && item.proposals.length) {
+              <p class="hint">
+                These suggestions use today’s balances. Choose Match manually to adjust or apply one.
+              </p>
+            }
+            @if (!run && !editingPayment && item.reviewState === 'OPEN') {
+              <details>
+                <summary>Other review options</summary>
+                @if (!item.proposals.length) {
+                  <label class="field"
+                    >Reviewed by<input maxlength="120" [(ngModel)]="actor" required
+                  /></label>
+                  <label class="field"
+                    >Review reason<textarea
+                      rows="2"
+                      maxlength="2000"
+                      [(ngModel)]="reason"
+                      required
+                    ></textarea>
+                  </label>
+                }
+                <p class="hint">
+                  This closes only the saved case. Remaining money and source issues stay visible.
+                </p>
+                <button
+                  class="button compact"
+                  [disabled]="!canReview()"
+                  (click)="review('DISMISS', null)"
+                >
+                  Close saved case
+                </button>
+              </details>
+            }
+            @if (!run && item.category.startsWith('IMPORT_')) {
+              <a routerLink="../audit" fragment="imports">Check import history</a>
+              <a [href]="api.url(id) + '/imports/' + item.id + '/source'" download
+                >Download rejected file</a
+              >
+              <p class="hint">
+                Original file, unchanged. Check the source before opening. This evidence stays in Review
+                after a correction.
+              </p>
+            }
+          </section>
         }
-      } @else if (!error()) {
-        <p role="status">Checking current balances…</p>
+      </div>
+    } @else if (!run && !search.trim() && !state && current(); as empty) {
+      @if (!empty.reviewComplete) {
+        <p>
+          Check your balances or bring in the next file. <a routerLink="../imports">Import records</a>
+        </p>
       }
-    } @else if (!error()) {
-      <p role="status">Opening review…</p>
+    } @else {
+      <p class="hint">No items match this view.</p>
     }
+  } @else if (!error()) {
+    <p role="status">Checking current balances…</p>
+  }
+} @else if (!error()) {
+  <p role="status">Opening review…</p>
+}

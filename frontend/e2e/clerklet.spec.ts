@@ -24,11 +24,13 @@ async function shot(page: Page, name: string) {
 }
 async function start(page: Page, name: string) {
   await page.goto('/');
-  await page.getByLabel('Workspace name').waitFor();
+  await page.locator('.welcome').waitFor();
   if (name === 'Harbour Design' && (await button(page, 'Start reconciliation').isVisible()))
     await shot(page, 'launch');
   if (name === 'Birch Studio' && (await page.getByText('Harbour Design', { exact: true }).count()) === 1)
     await shot(page, 'returning');
+  if (await page.getByRole('button', { name: 'New workspace' }).isVisible())
+    await page.getByRole('button', { name: 'New workspace' }).click();
   await page.getByLabel('Workspace name').fill(name);
   await page.getByRole('button', { name: /Start reconciliation|Create workspace/ }).click();
   await expect(page.getByLabel('Invoice file')).toBeAttached();
@@ -61,11 +63,11 @@ test('mapped paired files through manual posting and immediate receipt', async (
   await button(page, 'Match payments').click();
   await expect(page.getByText(/Apply CAD 80.00 from maple to invoice INV-41/)).toBeVisible();
   await shot(page, 'review');
-  await page.getByText('Enter manual allocation').click();
+  await page.getByText('Match manually').click();
   await expect(page.getByLabel('Amount')).toHaveValue('80.00');
   await shot(page, 'manual');
   await button(page, 'Preview balances').click();
-  await page.getByLabel('Operator ID').fill('Jo');
+  await page.getByLabel('Reviewed by').fill('Jo');
   await page.getByLabel('Allocation reason').fill('Confirmed by Maple');
   await shot(page, 'preview');
   const current = async () => (await request.get(base + '/current-work')).json();
@@ -169,7 +171,7 @@ test('independent results, conflicting evidence, review only, keyboard and sampl
   );
   await shot(page, 'narrow');
   await tab(page, 'Review').click();
-  await button(page, 'Ambiguous group').click();
+  await button(page, 'Multiple possible matches').click();
   await expect(page.getByRole('region', { name: 'Proposal 2' })).toBeVisible();
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).resolves.toBe(
     true,
@@ -226,7 +228,7 @@ test('multiple payments and invoices, automatic receipts and spreadsheet protect
       await row.getByLabel('Amount').fill(amount);
     }
     await button(page, 'Preview balances').click();
-    await page.getByLabel('Operator ID').fill('@Oak');
+    await page.getByLabel('Reviewed by').fill('@Oak');
     await page.getByLabel('Allocation reason').fill(reason);
     if (lines.length === 3) await shot(page, 'split');
     await button(page, 'Confirm allocation group').click();
@@ -281,10 +283,10 @@ test('return to a draft without restoring confirmation, page and search long bal
   await button(page, 'Import both files').click();
   await page.getByRole('checkbox').uncheck();
   await button(page, 'Match payments').click();
-  await page.getByText('Enter manual allocation').click();
+  await page.getByText('Match manually').click();
   await page.getByLabel('Amount').fill('14.25');
   await button(page, 'Preview balances').click();
-  await page.getByLabel('Operator ID').fill('Lee');
+  await page.getByLabel('Reviewed by').fill('Lee');
   await page.getByLabel('Allocation reason').fill('Checked deposit');
   await tab(page, 'Balances').click();
   await button(page, 'Next').click();
@@ -299,7 +301,7 @@ test('return to a draft without restoring confirmation, page and search long bal
   await button(page, 'Apply filters').click();
   await expect(page.getByRole('link', { name: 'N32' })).toBeVisible();
   await tab(page, 'Review').click();
-  await page.getByText('Enter manual allocation').click();
+  await page.getByText('Match manually').click();
   await expect(page.getByText(/We kept your draft/)).toBeVisible();
   await expect(page.getByLabel('Amount')).toHaveValue('14.25');
   await expect(button(page, 'Confirm allocation group')).toHaveCount(0);
@@ -309,11 +311,192 @@ test('return to a draft without restoring confirmation, page and search long bal
   await expect(page.getByText('CAD 10.75 unapplied')).toBeVisible();
   await shot(page, 'partial');
   await tab(page, 'Overview').click();
-  await expect(page.getByRole('link', { name: 'Review current work' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Review payments and issues' })).toBeVisible();
   const s = await (await request.get(base + '/current-work')).json();
   expect(s.newRecordsSinceRun).toBe(false);
   expect(s.latestAutoReferences).toBe(false);
   await page.getByRole('button', { name: 'Help' }).click();
   await page.getByRole('link', { name: 'Earlier runs (V3)' }).click();
   await expect(page.getByRole('link', { name: 'V3 import' })).toBeVisible();
+});
+test('Harbour, Maple and Cedar finish review with real residual balances and an audit trail', async ({
+  page,
+  request,
+}) => {
+  const id = await start(page, 'Harbour & Co');
+  const base = '/api/v4/workspaces/' + id;
+  const current = async () => (await request.get(base + '/current-work')).json();
+  const sales = file(
+    'sales',
+    invoiceHeader +
+      [
+        'INV-41,Maple,2026-10-01,80.00,CAD',
+        'INV-42,Harbour,2026-10-01,120.00,CAD',
+        'INV-43,Cedar,2026-10-02,40.00,CAD',
+        'INV-44,Cedar,2026-10-02,40.00,CAD',
+        'INV-45,Willow,2026-10-03,35.00,USD',
+      ].join('\n'),
+  );
+  const bank = file(
+    'bank',
+    paymentHeader +
+      [
+        'PAY-41,Maple,2026-10-05,80.00,CAD,',
+        'PAY-42,Harbour,2026-10-05,135.00,CAD,INV-42',
+        'PAY-43,Cedar,2026-10-06,40.00,CAD,',
+        'PAY-45,Willow,2026-10-06,35.00,USD,INV-45',
+      ].join('\n'),
+  );
+  await page.getByText(/Advanced import options/).click();
+  await page.getByLabel('Source', { exact: true }).fill('north');
+  await expect(page.getByText(/Changing the source/)).toBeVisible();
+  await shot(page, 'source');
+  await page.getByLabel('Invoice file').setInputFiles(sales);
+  await page.getByLabel('Payment file').setInputFiles(bank);
+  await button(page, 'Import both files').click();
+  await button(page, 'Match payments').click();
+  await expect(page.locator('.match-result')).toContainText('CAD 120.00');
+  await expect(page.locator('.match-result')).toContainText('USD 35.00');
+  await expect(button(page, 'Review 3 items')).toBeVisible();
+  await shot(page, 'matched');
+  await button(page, 'Overpayment').click();
+  await expect(page.locator('.payment-heading')).toContainText('CAD invoices are fully paid');
+  await shot(page, 'overpayment');
+  await page.getByText('Match manually').click();
+  await expect(page.getByText('No outstanding invoices')).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await shot(page, 'no-invoices');
+  await page.getByText('Back to payments to review').click();
+  await button(page, 'Suggested match').click();
+  let adviceRequests = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/advice')) adviceRequests++;
+  });
+  await page.getByText('Optional advice on these matches').click();
+  await expect(page.getByText(/your configured provider receives/)).toBeVisible();
+  expect(adviceRequests).toBe(0);
+  const before = await current();
+  if (process.env['E2E_ADVISORY_MODE'] === 'mock' || process.env['E2E_ADVISORY_MODE'] === 'off') {
+    await button(page, 'Request advisory ranking').click();
+    if (process.env['E2E_ADVISORY_MODE'] === 'mock') {
+      await expect(page.getByText(/Suggested order match 1/)).toBeVisible();
+      await shot(page, 'advice');
+    } else await expect(page.getByText(/Advisory ranking is disabled/)).toBeVisible();
+    expect(adviceRequests).toBe(1);
+    expect((await current()).progress).toEqual(before.progress);
+    expect((await current()).reviews).toBe(0);
+  }
+  await page.getByText('Optional advice on these matches').click();
+  await button(page, 'Review match').click();
+  await page.getByLabel('Reviewed by').fill('Jo');
+  await page.getByLabel('Review reason').fill('Confirmed by Maple');
+  await button(page, 'Confirm match').click();
+  await expect(page.getByText('Allocation saved', { exact: true })).toBeVisible();
+  await button(page, 'Multiple possible matches').click();
+  await expect(page.getByLabel('Reviewed by')).toHaveValue('Jo');
+  await expect(page.getByLabel('Review reason')).toHaveValue('');
+  await shot(page, 'cedar');
+  await button(page, 'Review match 1').click();
+  await page.getByLabel('Review reason').fill('Cedar specified INV-43');
+  await button(page, 'Confirm match 1').click();
+  await expect(page.getByText('Allocation saved', { exact: true })).toBeVisible();
+  await button(page, 'Overpayment').click();
+  const prior = await current();
+  expect(prior.counts.total).toBe(1);
+  expect(prior.reviewComplete).toBe(false);
+  await button(page, 'Leave unapplied').click();
+  await expect(button(page, 'Save review')).toBeDisabled();
+  await page
+    .getByRole('combobox', { name: 'Reason', exact: true })
+    .selectOption({ label: 'Customer overpayment' });
+  await shot(page, 'leave');
+  await button(page, 'Save review').click();
+  await expect(page.getByText('Review complete', { exact: true })).toBeVisible();
+  await expect(page.getByText('CAD 15.00 remains unapplied.')).toBeVisible();
+  await expect(page.getByText('CAD 40.00 in invoices remains outstanding.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Export results' })).toBeInViewport();
+  await shot(page, 'residual');
+  const after = await current();
+  expect(after.progress.map((p: { control: unknown }) => p.control)).toEqual(
+    prior.progress.map((p: { control: unknown }) => p.control),
+  );
+  expect(after.counts.total).toBe(0);
+  expect(after.reviewComplete).toBe(true);
+  const summary = await (await request.get(base + '/reports/summary.csv')).text();
+  expect(summary).toContain('"CAD","280.00","40.00","255.00","240.00","15.00"');
+  expect(summary).toContain('"USD","35.00","0.00","35.00","35.00","0.00"');
+  expect(await (await request.get(base + '/reports/payments.csv')).text()).toContain(
+    '"CAD","135.00","120.00","15.00"',
+  );
+  await tab(page, 'Overview').click();
+  await expect(page.getByText(/94.1% of payments allocated/)).toBeVisible();
+  await shot(page, 'overview-residual');
+  await page.goto('/');
+  await expect(page.getByText(/Review complete · Reports available/)).toBeVisible();
+  await shot(page, 'return');
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await tab(page, 'Import').click();
+  await expect(page.getByText(/Advanced import options · north/)).toBeVisible();
+  await page.getByLabel('Invoice file').setInputFiles(sales);
+  await expect(page.getByText(/0 new · 5 duplicates/)).toBeVisible();
+  await button(page, 'Import invoices').click();
+  await expect(page.getByText(/5 duplicates skipped/)).toBeVisible();
+  await tab(page, 'History').click();
+  await button(page, 'Decisions').click();
+  await expect(page.getByText(/Customer overpayment · Jo/)).toBeVisible();
+  await shot(page, 'decisions');
+  await page.getByRole('link', { name: 'PAY-42' }).click();
+  await expect(page.getByText(/Left unapplied · CAD 15.00/)).toBeVisible();
+  await page.getByText('View or reopen reviewed payments').click();
+  await button(page, 'Reopen review').click();
+  await expect(page.getByLabel('Reviewed by')).toHaveValue('Jo');
+  await page
+    .getByRole('combobox', { name: 'Reason', exact: true })
+    .selectOption({ label: 'New information to check' });
+  await shot(page, 'reopen');
+  await button(page, 'Confirm reopening').click();
+  await expect(button(page, 'Overpayment')).toBeVisible();
+  await page.getByText('Match manually').click();
+  await button(page, 'Leave unapplied').click();
+  await page
+    .getByRole('combobox', { name: 'Reason', exact: true })
+    .selectOption({ label: 'Waiting for an invoice' });
+  await button(page, 'Save review').click();
+  await expect(page.getByText('Review complete', { exact: true })).toBeVisible();
+  expect((await current()).reviews).toBe(5);
+});
+
+test('a new invoice invalidates an open Leave form and preserves the balance', async ({
+  page,
+  request,
+}) => {
+  const id = await start(page, 'Awaiting invoice');
+  const base = '/api/v4/workspaces/' + id;
+  await page.getByLabel('Payment file').setInputFiles(payment);
+  await button(page, 'Import payments').click();
+  await expect(page.getByText(/1 record imported/)).toBeVisible();
+  await tab(page, 'Review').click();
+  await expect(page.getByText(/There are no CAD invoices/)).toBeVisible();
+  await button(page, 'Leave unapplied').click();
+  await page.getByLabel('Reviewed by').fill('Val');
+  await page
+    .getByRole('combobox', { name: 'Reason', exact: true })
+    .selectOption({ label: 'Waiting for an invoice' });
+  const result = await request.post(base + '/imports', {
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    multipart: {
+      kind: 'invoice',
+      namespace: 'books',
+      file: file('new', invoiceHeader + 'INV-41,Maple,2026-10-01,80.00,CAD'),
+    },
+  });
+  expect(result.ok()).toBeTruthy();
+  await button(page, 'Save review').click();
+  await expect(page.getByRole('alert')).toContainText('matching options changed');
+  await expect(page.getByText(/Apply CAD 80.00 from maple/)).toBeVisible();
+  await shot(page, 'stale-decision');
+  const state = await (await request.get(base + '/current-work')).json();
+  expect(state.reviews).toBe(0);
+  expect(state.reviewComplete).toBe(false);
+  expect(state.progress[0].control.unapplied).toBe('8000');
 });

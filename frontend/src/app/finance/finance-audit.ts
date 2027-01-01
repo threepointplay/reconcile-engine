@@ -1,4 +1,4 @@
-import {PaymentHistory} from './payment-review';
+import { PaymentHistory } from './payment-review';
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -22,7 +22,8 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
 
 @Component({
   imports: [
-    FinanceChanges,PaymentHistory,
+    FinanceChanges,
+    PaymentHistory,
     RouterLink,
     DatePipe,
     FormsModule,
@@ -161,7 +162,10 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
     } @else if (section() === 'decisions') {
       <section class="panel" aria-labelledby="review-audit">
         <div class="panel-header"><h2 id="review-audit">Review decisions</h2></div>
-        <div class="inset form-stack"><app-payment-history/><h3>Saved match decisions</h3></div>
+        <div class="inset form-stack">
+          <app-payment-history />
+          <h3>Saved match decisions</h3>
+        </div>
         @if (decisions(); as data) {
           @if (data.items.length) {
             <div class="table-scroll">
@@ -312,7 +316,13 @@ export class FinanceAudit {
     { key: 'decisions', label: 'Decisions' },
   ];
   readonly section = signal(
-    location.hash === '#decisions'?'decisions':location.hash === '#imports' ? 'imports' : location.hash === '#runs' ? 'runs' : 'allocations',
+    location.hash === '#decisions'
+      ? 'decisions'
+      : location.hash === '#imports'
+        ? 'imports'
+        : location.hash === '#runs'
+          ? 'runs'
+          : 'allocations',
   );
   readonly impact = signal<BalancePreview | null>(null);
   readonly batches = signal<Page<ImportBatch> | null>(null);

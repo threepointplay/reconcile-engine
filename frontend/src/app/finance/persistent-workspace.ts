@@ -103,7 +103,6 @@ export function nextTask(s: CurrentWork) {
   if (rows.every((c) => c.paymentTotal === '0')) return 'payment';
   if (s.newRecordsSinceRun && rows.some((c) => c.unapplied !== '0' && c.outstanding !== '0'))
     return 'match';
-  if (s.counts.total || rows.some((c) => c.unapplied !== '0')) return 'review';
   return 'review';
 }
 
@@ -140,42 +139,44 @@ export function nextTask(s: CurrentWork) {
           }
         </div>
       } @else {
-        @for (entry of s.progress; track entry.control.currency) {
-          @let c = entry.control;
-          <section class="panel currency" [attr.aria-label]="c.currency + ' balances'">
-            <div class="section-heading">
-              <h2>
-                {{ c.currency }} ·
-                {{ percent(c) === null ? 'No payments yet' : percent(c) + '% of payments allocated' }}
-              </h2>
-              <span class="hint">{{ entry.counts.total }} to review</span>
-            </div>
-            @if (percent(c) !== null) {
-              <div class="meter" aria-hidden="true"><span [style.width.%]="percent(c)"></span></div>
-            }
-            <div class="amounts">
-              <a [routerLink]="[base, 'payments']" [queryParams]="{ currency: c.currency }"
-                >Payments received<strong>{{ c.paymentTotal | minor: c.currency }}</strong></a
-              >
-              <a
-                [routerLink]="[base, 'payments']"
-                [queryParams]="{ currency: c.currency, status: 'APPLIED' }"
-                >Allocated<strong>{{ c.allocated | minor: c.currency }}</strong></a
-              >
-              <a
-                [routerLink]="[base, 'payments']"
-                [queryParams]="{ currency: c.currency, status: 'AVAILABLE' }"
-                >Unapplied<strong>{{ c.unapplied | minor: c.currency }}</strong></a
-              >
-              <a
-                [routerLink]="[base, 'invoices']"
-                [queryParams]="{ currency: c.currency, status: 'AVAILABLE' }"
-                >Outstanding invoices<strong>{{ c.outstanding | minor: c.currency }}</strong
-                ><small>of {{ c.invoiceTotal | minor: c.currency }} invoiced</small></a
-              >
-            </div>
-          </section>
-        }
+        <div [class.currency-pair]="s.progress.length === 2">
+          @for (entry of s.progress; track entry.control.currency) {
+            @let c = entry.control;
+            <section class="panel currency" [attr.aria-label]="c.currency + ' balances'">
+              <div class="section-heading">
+                <h2>
+                  {{ c.currency }} ·
+                  {{ percent(c) === null ? 'No payments yet' : percent(c) + '% of payments allocated' }}
+                </h2>
+                <span class="hint">{{ entry.counts.total }} to review</span>
+              </div>
+              @if (percent(c) !== null) {
+                <div class="meter" aria-hidden="true"><span [style.width.%]="percent(c)"></span></div>
+              }
+              <div class="amounts">
+                <a [routerLink]="[base, 'payments']" [queryParams]="{ currency: c.currency }"
+                  >Payments received<strong>{{ c.paymentTotal | minor: c.currency }}</strong></a
+                >
+                <a
+                  [routerLink]="[base, 'payments']"
+                  [queryParams]="{ currency: c.currency, status: 'APPLIED' }"
+                  >Allocated<strong>{{ c.allocated | minor: c.currency }}</strong></a
+                >
+                <a
+                  [routerLink]="[base, 'payments']"
+                  [queryParams]="{ currency: c.currency, status: 'AVAILABLE' }"
+                  >Unapplied<strong>{{ c.unapplied | minor: c.currency }}</strong></a
+                >
+                <a
+                  [routerLink]="[base, 'invoices']"
+                  [queryParams]="{ currency: c.currency, status: 'AVAILABLE' }"
+                  >Outstanding invoices<strong>{{ c.outstanding | minor: c.currency }}</strong
+                  ><small>of {{ c.invoiceTotal | minor: c.currency }} invoiced</small></a
+                >
+              </div>
+            </section>
+          }
+        </div>
       }
       @if (s.counts.total) {
         <p class="counts">

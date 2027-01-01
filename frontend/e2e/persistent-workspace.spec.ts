@@ -19,6 +19,9 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
   request,
 }) => {
   await page.goto('/');
+  await page.locator('.welcome').waitFor();
+  if (await page.getByRole('button', { name: 'New workspace' }).isVisible())
+    await page.getByRole('button', { name: 'New workspace' }).click();
   await page.getByLabel('Workspace name').fill(`Browser reconciliation ${crypto.randomUUID()}`);
   await page.getByRole('button', { name: /Create workspace|Start reconciliation/ }).click();
   await sections(page).getByRole('link', { name: 'Import', exact: true }).click();
@@ -39,22 +42,23 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
 
   await sections(page).getByRole('link', { name: 'Overview', exact: true }).click();
   await page.getByRole('button', { name: 'Match payments' }).click();
-  await page.getByRole('button', { name: 'Ambiguous group', exact: true }).click();
+  await page.getByRole('button', { name: 'Multiple possible matches', exact: true }).click();
   const runUrl = new URL(page.url());
   const reportUrl = `/api/v4/workspaces/${runUrl.pathname.split('/')[2]}/runs/${runUrl.searchParams.get('run')}/report`;
   const original = await request.get(reportUrl);
   expect(original.ok()).toBeTruthy();
   const originalReport = await original.body();
   expect(originalReport.toString()).toContain('AMBIGUOUS_GROUP');
-  await page.getByLabel('Operator ID').fill('browser reviewer');
+  await page.getByLabel('Reviewed by').fill('browser reviewer');
   await page.getByLabel('Review reason').fill('The remittance specifies the other invoice.');
-  await page.getByRole('button', { name: 'Reject proposal 1' }).click();
+  await page.getByRole('button', { name: 'Not the right match · 1' }).click();
   await expect(page.getByText('Review decision recorded.')).toBeVisible();
   await page.getByLabel('Review reason').fill('Verified the remittance against the invoice.');
-  await page.getByRole('button', { name: 'Preview proposal 2' }).click();
+  await page.getByRole('button', { name: 'Review match 2' }).click();
   await expect(page.getByRole('table', { name: 'Allocation balance preview' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm proposal 2' }).click();
-  await expect(page.getByText('Proposal confirmed and allocation committed.')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm match 2' }).click();
+  await expect(page.getByText('Allocation saved', { exact: true })).toBeVisible();
+  await expect(page.getByText(/CAD 25.00 applied from P-1 to I-2/)).toBeVisible();
 
   await sections(page).getByRole('link', { name: 'History', exact: true }).click();
   await page.getByRole('button', { name: 'Decisions' }).click();
@@ -69,7 +73,7 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
   await expect(page.getByRole('link', { name: 'P-1', exact: true })).toBeVisible();
   await expect(page.getByRole('row', { name: /P-1/ })).toContainText('CAD 25.00');
   await page.getByRole('button', { name: 'Reverse allocation' }).click();
-  await page.getByLabel('Operator ID').fill('browser reviewer');
+  await page.getByLabel('Reviewed by').fill('browser reviewer');
   await page.getByLabel('Reversal reason').fill('Correcting the selected invoice.');
   await page.getByRole('button', { name: 'Confirm reversal' }).click();
   await expect(page.getByText(/Reversal committed/)).toBeVisible();
@@ -104,7 +108,7 @@ test('imports mapped CSVs, reviews competing proposals, reverses, and exports', 
   }
   await page.getByRole('button', { name: 'Preview balances' }).click();
   await expect(page.getByRole('row', { name: /P-1/ })).toContainText('CAD 10.00');
-  await page.getByLabel('Operator ID').fill('browser reviewer');
+  await page.getByLabel('Reviewed by').fill('browser reviewer');
   await page.getByLabel('Allocation reason').fill('Verified the split on the remittance.');
   await page.getByRole('button', { name: 'Confirm allocation group' }).click();
   await expect(page.getByText(/Allocation committed/)).toBeVisible();
@@ -130,12 +134,12 @@ test('opens the seeded offline sample and exposes cross-batch results and audit 
   await expect(page.getByText(/Manual · .* · demo-operator · 3 lines/)).toBeVisible();
   await expect(page.getByText(/Reverse · .* · demo-operator · 1 line/)).toBeVisible();
   await sections(page).getByRole('link', { name: 'Review', exact: true }).click();
-  await page.getByRole('button', { name: 'Ambiguous group', exact: true }).click();
+  await page.getByRole('button', { name: 'Multiple possible matches', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Proposal 2', exact: true })).toBeVisible();
   if (process.env['E2E_ADVISORY_MODE'] === 'mock') {
-    await page.getByText('Other review options').click();
+    await page.getByText('Optional advice on these matches').click();
     await page.getByRole('button', { name: 'Request advisory ranking' }).click();
     await expect(page.getByText('Simulated advisory', { exact: true })).toBeVisible();
-    await expect(page.getByText(/No proposal recommended/)).toBeVisible();
+    await expect(page.getByText(/No match recommended/)).toBeVisible();
   }
 });
