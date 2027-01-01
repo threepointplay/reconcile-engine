@@ -355,6 +355,156 @@ class WorkspaceIntegrationTest {
                 .andExpect(jsonPath("$[0].valid").value(true));
     }
 
+    private Map<String, Object> intent(JsonNode state, UUID payment, String action) {
+        return Map.of(
+                "requestId",
+                UUID.randomUUID(),
+                "token",
+                state.at("/paymentContexts/" + payment + "/token").asText(),
+                "actor",
+                "Rae",
+                "reason",
+                "Waiting for an invoice",
+                "action",
+                action);
+    }
+
+    @Test
+    void leaveExcessIsAuditableReversibleAndIndependentOfMatching() throws Exception {
+        String w = persistentWorkspace();
+        importV4(w, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        importV4(
+                w,
+                UUID.randomUUID(),
+                "payment",
+                PAYMENTS.substring(0, PAYMENTS.indexOf("PAY-2"))
+                        .replace("PAY-1,,", "PAY-1,INV-1,")
+                        .replace("15.00", "20.00"),
+                "{}");
+        match(w, true);
+        var p = recordId(w, "payment", "PAY-1");
+        var before = work(w);
+        String path = w + "/payments/" + p + "/reviews";
+        var leave = intent(before, p, "LEAVE");
+        var receipt = command(path, leave);
+        assertThat(command(path, leave)).isEqualTo(receipt);
+        assertThat(receipt.path("remainingMinor").asText()).isEqualTo("500");
+        var after = work(w);
+        assertThat(after.at("/progress/0/control")).isEqualTo(before.at("/progress/0/control"));
+        assertThat(after.path("revision")).isEqualTo(before.path("revision"));
+        assertThat(after.path("reviewComplete").asBoolean()).isTrue();
+        assertThat(after.at("/counts/total").asInt()).isZero();
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM workspace_payment_review"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        importV4(
+                w,
+                UUID.randomUUID(),
+                "invoice",
+                INVOICES.replace("INV-1", "Other").replace("C-1", "C-2"),
+                "{}");
+        importV4(
+                w,
+                UUID.randomUUID(),
+                "invoice",
+                INVOICES.replace("INV-1", "USD").replace("CAD", "USD"),
+                "{}");
+        match(w, true);
+        assertThat(work(w).path("reviewComplete").asBoolean()).isTrue();
+        command(path, intent(after, p, "REOPEN"));
+        assertThat(work(w).at("/counts/total").asInt()).isOne();
+        mvc.perform(
+                        post(path)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(intent(before, p, "LEAVE"))))
+                .andExpect(status().isConflict());
+        command(path, intent(work(w), p, "LEAVE"));
+        var group = jdbc.queryForObject("SELECT id FROM workspace_settlement", UUID.class);
+        command(
+                w + "/allocations/" + group + "/reverse",
+                new ReversalCommand(UUID.randomUUID(), "Rae", "Correction"));
+        assertThat(work(w).at("/counts/total").asInt()).isOne();
+        mvc.perform(get(w + "/payment-reviews"))
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[2].actor").value("Rae"));
+    }
+
+    @Test
+    void onlySelectedCashIsReviewedAndNewInvoicesInvalidateOldDecisions() throws Exception {
+        String w = persistentWorkspace();
+        importV4(w, UUID.randomUUID(), "payment", PAYMENTS, "{}");
+        var p = recordId(w, "payment", "PAY-1");
+        var second = recordId(w, "payment", "PAY-2");
+        var before = work(w);
+        command(w + "/payments/" + p + "/reviews", intent(before, p, "LEAVE"));
+        assertThat(work(w).at("/conditions/0/related/0/id").asText()).isEqualTo(second.toString());
+        assertThat(work(w).path("reviewComplete").asBoolean()).isFalse();
+        importV4(w, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        mvc.perform(
+                        post(w + "/payments/" + second + "/reviews")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(intent(before, second, "LEAVE"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STALE_REVIEW"));
+        assertThat(work(w).at("/conditions/0/related").size()).isEqualTo(3);
+        mvc.perform(get(w + "/payments/" + p + "/invoices"))
+                .andExpect(jsonPath("$.total").value(1));
+        importV4(w, UUID.randomUUID(), "invoice", INVOICES.replace("15.00", "17.00"), "{}");
+        var withConflict = work(w);
+        for (UUID key : List.of(p, second))
+            command(w + "/payments/" + key + "/reviews", intent(withConflict, key, "LEAVE"));
+        assertThat(work(w).at("/counts/blocked").asInt()).isOne();
+        assertThat(work(w).path("reviewComplete").asBoolean()).isFalse();
+    }
+
+    @Test
+    void leaveRequiresFreshApprovalEvenForAutomaticReferences() throws Exception {
+        String w = persistentWorkspace();
+        importV4(w, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        importV4(
+                w,
+                UUID.randomUUID(),
+                "payment",
+                PAYMENTS.substring(0, PAYMENTS.indexOf("PAY-2")).replace("PAY-1,,", "PAY-1,INV-1,"),
+                "{}");
+        match(w, false);
+        UUID p = recordId(w, "payment", "PAY-1");
+        var lines = List.of(new AllocationLine(p, recordId(w, "invoice", "INV-1"), "100"));
+        var preview = command(w + "/allocations/preview", lines);
+        command(w + "/payments/" + p + "/reviews", intent(work(w), p, "LEAVE"));
+        assertThat(match(w, true).at("/snapshot/automaticGroups").asInt()).isZero();
+        assertThat(work(w).path("reviewComplete").asBoolean()).isTrue();
+        mvc.perform(
+                        post(w + "/allocations")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        mapper.writeValueAsString(
+                                                new AllocationCommand(
+                                                        UUID.randomUUID(),
+                                                        preview.path("revision").asLong(),
+                                                        "Jo",
+                                                        "Bank",
+                                                        lines))))
+                .andExpect(status().isConflict());
+        var fresh = command(w + "/allocations/preview", lines);
+        var allocation =
+                command(
+                        w + "/allocations",
+                        new AllocationCommand(
+                                UUID.randomUUID(),
+                                fresh.path("revision").asLong(),
+                                "Jo",
+                                "Bank",
+                                lines,
+                                null,
+                                fresh.path("paymentReviewVersion").asLong()));
+        assertThat(work(w).at("/counts/total").asInt()).isOne();
+        command(
+                w + "/allocations/" + allocation.path("id").asText() + "/reverse",
+                new ReversalCommand(UUID.randomUUID(), "Jo", "Correction"));
+        assertThat(work(w).at("/counts/total").asInt()).isOne();
+    }
+
     private String persistentWorkspace() throws Exception {
         String path = "/api/v4/workspaces";
         UUID id = UUID.randomUUID();

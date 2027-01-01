@@ -292,7 +292,7 @@ final class WorkspaceMatcher {
                                 competing
                                         ? "Competing referenced payments exceed the available invoice balance."
                                         : reviewOnlyPayments.contains(payment.id())
-                                                ? "A prior rejection or reversal affects this payment. Verify the remittance before reposting."
+                                                ? "A prior review or reversal affects this payment. Verify the remittance before reposting."
                                                 : "Review the explicit reference and confirm the proposed allocation.";
                         exceptions.add(
                                 new ExceptionCase(

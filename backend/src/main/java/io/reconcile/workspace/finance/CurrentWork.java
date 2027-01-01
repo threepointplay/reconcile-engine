@@ -13,8 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 class CurrentWork {
     private final FinanceStore store;
     private final WorkspaceMatching matching;
+    private final PaymentReviews payments;
 
-    CurrentWork(FinanceStore store, WorkspaceMatching matching) {
+    CurrentWork(FinanceStore store, WorkspaceMatching matching, PaymentReviews payments) {
+        this.payments = payments;
         this.store = store;
         this.matching = matching;
     }
@@ -36,7 +38,9 @@ class CurrentWork {
             List<Item> conditions,
             boolean newRecordsSinceRun,
             Boolean latestAutoReferences,
-            List<AutomaticAmount> latestAutomaticAmounts) {}
+            List<AutomaticAmount> latestAutomaticAmounts,
+            Map<UUID, PaymentReviews.Context> paymentContexts,
+            boolean reviewComplete) {}
 
     record AutomaticAmount(String currency, String amountMinor) {}
 
@@ -61,6 +65,12 @@ class CurrentWork {
             UUID runId,
             String reviewState) {}
 
+    @Transactional
+    public PaymentReviews.Decision decide(
+            UUID workspace, UUID payment, PaymentReviews.Command command) {
+        return payments.record(workspace, payment, command, () -> read(workspace));
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Snapshot read(UUID id) {
         Workspace workspace = store.workspace(id, false);
@@ -80,10 +90,11 @@ class CurrentWork {
         boolean limited =
                 records.stream().filter(record -> record.available() > 0).count()
                         > WorkspaceMatching.RECORD_LIMIT;
+        var customers = matching.allocatedCustomers(id);
         var groups =
                 WorkspaceMatcher.current(
                         records,
-                        matching.allocatedCustomers(id),
+                        customers,
                         matching.reviewOnlyPayments(id),
                         window,
                         appliedInvoices(id),
@@ -98,6 +109,19 @@ class CurrentWork {
         }
         List<Item> items = new ArrayList<>();
         for (var group : groups) items.add(condition(group, evidence));
+        var contexts = payments.contexts(id, records, customers, groups, items);
+        var reviewed = new HashSet<UUID>();
+        contexts.forEach(
+                (payment, context) -> {
+                    if (context.reviewed() != null) reviewed.add(payment);
+                });
+        if (!reviewed.isEmpty()) {
+            items =
+                    items.stream()
+                            .map(item -> active(item, reviewed))
+                            .filter(Objects::nonNull)
+                            .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        }
         items.addAll(rejectedImports(id));
 
         List<Progress> progress = new ArrayList<>();
@@ -123,8 +147,9 @@ class CurrentWork {
                         Long.class,
                         id),
                 store.jdbc.queryForObject(
-                        "SELECT count(*) FROM workspace_review WHERE workspace_id = ?",
+                        "SELECT (SELECT count(*) FROM workspace_review WHERE workspace_id = ?) + (SELECT count(*) FROM workspace_payment_review WHERE workspace_id = ?)",
                         Long.class,
+                        id,
                         id),
                 run == null ? null : run.id(),
                 run == null ? null : run.endingRevision(),
@@ -160,7 +185,41 @@ WHERE m.workspace_id=? AND m.run_id=? GROUP BY a.currency ORDER BY a.currency
                                         new AutomaticAmount(
                                                 row.getString("currency"), row.getString("amount")),
                                 id,
-                                run.id()));
+                                run.id()),
+                contexts,
+                !limited
+                        && items.isEmpty()
+                        && progress.stream().allMatch(p -> p.control().valid())
+                        && progress.stream().anyMatch(p -> !p.control().paymentTotal().equals("0"))
+                        && records.stream()
+                                .filter(r -> r.kind() == Kind.payment && r.available() > 0)
+                                .allMatch(r -> reviewed.contains(r.id()))
+                        && !coverage(run, workspace.revision(), evidence.values())
+                                .equals("LIMITED"));
+    }
+
+    private static Item active(Item item, Set<UUID> reviewed) {
+        var related = item.related().stream().filter(r -> !reviewed.contains(r.id())).toList();
+        if (related.size() == item.related().size()) return item;
+        if (related.stream().noneMatch(r -> r.kind() == Kind.payment)) return null;
+        var proposals =
+                item.proposals().stream()
+                        .filter(
+                                p ->
+                                        p.lines().stream()
+                                                .noneMatch(l -> reviewed.contains(l.paymentId())))
+                        .toList();
+        return new Item(
+                related.getFirst().id(),
+                item.category(),
+                "Some payments in this group were left unapplied. Check the remaining options against your records.",
+                item.status(),
+                item.currency(),
+                related,
+                proposals,
+                item.sourceExceptionId(),
+                item.runId(),
+                item.reviewState());
     }
 
     private static String coverage(MatchRun run, long revision, Collection<ExceptionCase> cases) {

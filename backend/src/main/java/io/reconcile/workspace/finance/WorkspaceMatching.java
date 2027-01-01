@@ -183,8 +183,10 @@ class WorkspaceMatching {
                 JOIN workspace_proposal p ON p.workspace_id = r.workspace_id AND p.exception_id = r.exception_id AND p.id = r.proposal_id
                 CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS line
                 WHERE r.workspace_id = ? AND r.action = 'REJECT'
+                UNION SELECT payment_id FROM workspace_payment_review WHERE workspace_id=?
                 """,
                         (row, position) -> uuid(row, "payment_id"),
+                        workspace,
                         workspace,
                         workspace)
                 .stream()
@@ -253,6 +255,8 @@ class WorkspaceMatching {
                         String.valueOf(command.expectedRevision()),
                         actor,
                         reason);
+        if (command.paymentReviewVersion() != null)
+            hash = allocations.digest(hash, command.paymentReviewVersion());
         long revision = store.workspace(workspace, true).revision();
         var previous =
                 store.jdbc.queryForList(
@@ -286,6 +290,10 @@ class WorkspaceMatching {
                         "STALE_PREVIEW",
                         "Review a current balance preview before confirming the proposal.");
             }
+            allocations.requireFreshReview(
+                    workspace,
+                    AllocationService.normalize(proposal.lines()),
+                    command.paymentReviewVersion());
             settlement = UUID.randomUUID();
             allocations.post(
                     workspace,

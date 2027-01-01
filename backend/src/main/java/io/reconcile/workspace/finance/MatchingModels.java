@@ -52,7 +52,8 @@ final class MatchingModels {
             Action action,
             Long expectedRevision,
             String actor,
-            String reason) {}
+            String reason,
+            Long paymentReviewVersion) {}
 
     public record Decision(
             UUID id,

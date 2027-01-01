@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 @RestController
 @RequestMapping("/api/v4/workspaces/{workspace}")
 class MatchingController {
+    private final PaymentReviews payments;
     private final CurrentWork current;
     private final FinanceStore store;
     private final WorkspaceMatching matching;
@@ -28,11 +29,13 @@ class MatchingController {
 
     MatchingController(
             CurrentWork current,
+            PaymentReviews payments,
             FinanceStore store,
             WorkspaceMatching matching,
             WorkspaceExports exports,
             ProposalAdvice advice) {
         this.current = current;
+        this.payments = payments;
         this.store = store;
         this.matching = matching;
         this.exports = exports;
@@ -53,6 +56,24 @@ class MatchingController {
                             .toString());
         }
         return response.body(current.read(workspace));
+    }
+
+    @PostMapping("/payments/{payment}/reviews")
+    PaymentReviews.Decision decide(
+            @PathVariable UUID workspace,
+            @PathVariable UUID payment,
+            @RequestBody PaymentReviews.Command command) {
+        return current.decide(workspace, payment, command);
+    }
+
+    @GetMapping("/payment-reviews")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<PaymentReviews.Decision> history(
+            @PathVariable UUID workspace,
+            @RequestParam(required = false) UUID payment,
+            @RequestParam(defaultValue = "0") @Min(0) int page) {
+        store.workspace(workspace, false);
+        return payments.history(workspace, payment, page, 25);
     }
 
     @PostMapping("/runs")

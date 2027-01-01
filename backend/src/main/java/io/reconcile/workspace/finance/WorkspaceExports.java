@@ -17,10 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class WorkspaceExports {
     private static final int PAGE_SIZE = 100;
+    private final PaymentReviews payments;
     private final FinanceStore store;
     private final WorkspaceMatching matching;
 
-    WorkspaceExports(FinanceStore store, WorkspaceMatching matching) {
+    WorkspaceExports(FinanceStore store, WorkspaceMatching matching, PaymentReviews payments) {
+        this.payments = payments;
         this.store = store;
         this.matching = matching;
     }
@@ -40,6 +42,7 @@ class WorkspaceExports {
         entries(out, "allocation", page -> store.settlements(workspace, null, page, PAGE_SIZE));
         entries(out, "run", page -> matching.runs(workspace, page, PAGE_SIZE));
         entries(out, "review", page -> matching.decisions(workspace, page, PAGE_SIZE));
+        entries(out, "paymentReview", page -> payments.history(workspace, null, page, PAGE_SIZE));
         var recent = matching.runs(workspace, 0, 1).items();
         if (!recent.isEmpty()) {
             UUID run = recent.getFirst().id();

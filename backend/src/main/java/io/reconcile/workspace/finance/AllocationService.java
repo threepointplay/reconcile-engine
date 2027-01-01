@@ -28,8 +28,30 @@ class AllocationService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AllocationPreview preview(UUID id, List<AllocationLine> lines) {
         Workspace workspace = store.workspace(id, false);
+        var edges = normalize(lines);
         return new AllocationPreview(
-                workspace.revision(), validate(id, normalize(lines)).changes());
+                workspace.revision(), validate(id, edges).changes(), reviewVersion(id, edges));
+    }
+
+    private long reviewVersion(UUID id, List<Edge> edges) {
+        var payments = edges.stream().map(Edge::payment).distinct().toArray(UUID[]::new);
+        return store.jdbc
+                .query(
+                        "SELECT COALESCE(max(sequence),0) FROM workspace_payment_review WHERE workspace_id=? AND payment_id=ANY(?)",
+                        statement -> {
+                            statement.setObject(1, id);
+                            statement.setArray(
+                                    2, statement.getConnection().createArrayOf("uuid", payments));
+                        },
+                        (row, n) -> row.getLong(1))
+                .getFirst();
+    }
+
+    void requireFreshReview(UUID id, List<Edge> edges, Long version) {
+        if (reviewVersion(id, edges) != (version == null ? 0L : version))
+            throw ApiException.conflict(
+                    "STALE_PREVIEW",
+                    "A payment review changed. Check the balances and preview again.");
     }
 
     @Transactional
@@ -45,6 +67,8 @@ class AllocationService {
         String hash = digest("MANUAL", command.expectedRevision(), actor, reason, lines);
         UUID origin = command.sourceExceptionId();
         if (origin != null) hash = digest(hash, origin);
+        if (command.paymentReviewVersion() != null)
+            hash = digest(hash, command.paymentReviewVersion());
         Workspace workspace = store.workspace(id, true);
         if (replayed(id, request, hash)) return store.settlement(id, request);
         if (workspace.revision() != command.expectedRevision()) {
@@ -52,6 +76,7 @@ class AllocationService {
                     "STALE_PREVIEW",
                     "The workspace changed. Review a new preview before confirming.");
         }
+        requireFreshReview(id, lines, command.paymentReviewVersion());
         if (origin != null) {
             var related =
                     store.jdbc.queryForList(
@@ -98,7 +123,7 @@ class AllocationService {
                             balance.remainingMinor(),
                             Long.toString(after)));
         }
-        return new AllocationPreview(revision, changes);
+        return new AllocationPreview(revision, changes, 0);
     }
 
     private Settlement active(UUID workspace, UUID original) {

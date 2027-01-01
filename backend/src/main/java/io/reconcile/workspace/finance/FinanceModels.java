@@ -79,7 +79,18 @@ public final class FinanceModels {
             String actor,
             String reason,
             List<AllocationLine> lines,
-            UUID sourceExceptionId) {
+            UUID sourceExceptionId,
+            Long paymentReviewVersion) {
+        public AllocationCommand(
+                UUID requestId,
+                Long expectedRevision,
+                String actor,
+                String reason,
+                List<AllocationLine> lines,
+                UUID sourceExceptionId) {
+            this(requestId, expectedRevision, actor, reason, lines, sourceExceptionId, null);
+        }
+
         public AllocationCommand(
                 UUID requestId,
                 Long expectedRevision,
@@ -105,7 +116,8 @@ public final class FinanceModels {
             String beforeMinor,
             String afterMinor) {}
 
-    public record AllocationPreview(long revision, List<BalanceChange> balances) {}
+    public record AllocationPreview(
+            long revision, List<BalanceChange> balances, long paymentReviewVersion) {}
 
     public record PostedLine(
             UUID paymentId,

@@ -82,6 +82,7 @@ SELECT w.*, greatest(w.created_at,
 (SELECT max(created_at) FROM workspace_import WHERE workspace_id=w.id),
 (SELECT max(created_at) FROM workspace_match_run WHERE workspace_id=w.id),
 (SELECT max(created_at) FROM workspace_settlement WHERE workspace_id=w.id),
+(SELECT max(created_at) FROM workspace_payment_review WHERE workspace_id=w.id),
 (SELECT max(created_at) FROM workspace_review WHERE workspace_id=w.id)) AS last_activity
 FROM reconciliation_workspace w
 """,
@@ -118,6 +119,43 @@ FROM reconciliation_workspace w
     @GetMapping("/{workspace}")
     Workspace open(@PathVariable UUID workspace) {
         return store.workspace(workspace, false);
+    }
+
+    @GetMapping("/{workspace}/sources")
+    List<String> sources(@PathVariable UUID workspace) {
+        store.workspace(workspace, false);
+        return store.jdbc.queryForList(
+                "SELECT DISTINCT source_namespace FROM workspace_record WHERE workspace_id=? ORDER BY source_namespace",
+                String.class,
+                workspace);
+    }
+
+    @GetMapping("/{workspace}/payments/{payment}/invoices")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    PageResult<Balance> eligible(
+            @PathVariable UUID workspace,
+            @PathVariable UUID payment,
+            @RequestParam(defaultValue = "0") @Min(0) int page) {
+        store.workspace(workspace, false);
+        String from =
+                """
+            FROM workspace_balance b WHERE b.workspace_id=? AND b.kind='invoice' AND b.remaining_minor>0
+              AND EXISTS (SELECT 1 FROM workspace_balance p WHERE p.workspace_id=b.workspace_id
+                AND p.id=? AND p.kind='payment' AND p.remaining_minor>0 AND p.currency=b.currency
+                AND b.customer_key=COALESCE(p.customer_key,(
+                    SELECT i.customer_key FROM workspace_active_allocation a JOIN workspace_record i
+                    ON i.workspace_id=a.workspace_id AND i.id=a.invoice_id
+                    WHERE a.workspace_id=p.workspace_id AND a.payment_id=p.id LIMIT 1)))
+            """;
+        return store.page(
+                "SELECT b.*, " + FinanceStore.STATUS + " AS status " + from,
+                "SELECT count(*) " + from,
+                "b.event_date,b.source_id,b.id",
+                page,
+                25,
+                FinanceStore::balance,
+                workspace,
+                payment);
     }
 
     @GetMapping("/{workspace}/controls")
