@@ -14,6 +14,8 @@ const settled: Control = {
 function book(control: Control): CurrentWork {
   const counts = { total: 0, actionable: 0, blocked: 0, unassessed: 0, categories: {} };
   return {
+    reviewComplete: control.unapplied === '0' && control.paymentTotal !== '0',
+    paymentContexts: {},
     newRecordsSinceRun: true,
     latestAutoReferences: null,
     latestAutomaticAmounts: [],
@@ -46,6 +48,22 @@ describe('Financial guidance', () => {
     expect(nextTask({ ...s, counts: { ...s.counts, total: 1, blocked: 1 } })).toBe('review');
     expect(nextTask(book({ ...settled, valid: false }))).toBe('check');
     expect(nextTask(book({ ...settled, outstanding: '1' }))).toBe('owed');
+  });
+  it('separates acknowledged work from amounts and outstanding invoices', () => {
+    const cad = {
+      ...settled,
+      paymentTotal: '25500',
+      allocated: '24000',
+      unapplied: '1500',
+      invoiceTotal: '28000',
+      outstanding: '4000',
+    };
+    const s = { ...book(cad), reviewComplete: true };
+    expect(percent(cad)).toBe(94.1);
+    expect(nextTask(s)).toBe('reviewed');
+    expect(nextTask({ ...s, assessment: 'LIMITED' })).toBe('review');
+    expect(nextTask({ ...s, reviewComplete: false })).toBe('match');
+    expect(nextTask({ ...s, reviewComplete: false, newRecordsSinceRun: false })).toBe('review');
   });
   it('guides only compatible open currencies to matching', () => {
     const invoices = book({

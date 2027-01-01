@@ -1,3 +1,4 @@
+import {PaymentHistory} from './payment-review';
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,7 +11,7 @@ import { Balance, FinanceApi, Settlement, workspaceId } from './finance-api';
 import { FinanceLines } from './finance-tables';
 
 @Component({
-  imports: [DatePipe, FormsModule, RouterLink, LabelPipe, MinorPipe, Pagination, Status, FinanceLines],
+  imports: [DatePipe,PaymentHistory, FormsModule, RouterLink, LabelPipe, MinorPipe, Pagination, Status, FinanceLines],
   template: `
     <nav class="switch" aria-label="Balance type">
       <a routerLink="../invoices" [class.chosen]="kind === 'invoice'">Invoices</a
@@ -46,6 +47,7 @@ import { FinanceLines } from './finance-tables';
           <a [href]="api.url(id) + '/imports/' + selected.balance.importId + '/source'" download
             >Download source CSV (record {{ selected.balance.sourceRecord }})</a
           >
+          @if(selected.balance.kind==='payment'){<app-payment-history [payment]="selected.balance.id"/>}
           @if (selected.history.items.length) {
             @for (activity of selected.history.items; track activity.id) {
               <details>

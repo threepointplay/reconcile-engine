@@ -10,6 +10,7 @@ import {
   CurrentWork,
   FinanceApi,
   RequestKey,
+  preference,
   Workspace,
   workspaceId,
 } from './finance-api';
@@ -65,9 +66,13 @@ export class PersistentWorkspace {
   ];
   constructor() {
     const id = inject(ActivatedRoute).snapshot.paramMap.get('workspaceId') ?? '';
+    inject(AllocationContext).begin(id);
     void inject(FinanceApi)
       .workspace(id)
-      .then((item) => this.workspace.set(item))
+      .then((item) => {
+        this.workspace.set(item);
+        if (item.id !== '1683c444-f29a-4610-9387-f245b82fee04') preference('last', item.id);
+      })
       .catch((e: unknown) => this.error.set(messageFor(e)));
   }
 }
@@ -83,13 +88,23 @@ export function nextTask(s: CurrentWork) {
   if (s.assessment === 'LIMITED' || s.counts.unassessed || s.runCoverage === 'LIMITED') return 'review';
   if (s.counts.blocked && !rows.length) return 'review';
   if (!rows.length) return 'start';
+  if (
+    s.reviewComplete &&
+    !s.counts.total &&
+    s.assessment === 'ASSESSED' &&
+    rows.some((c) => c.paymentTotal !== '0')
+  )
+    return rows.some((c) => c.unapplied !== '0')
+      ? 'reviewed'
+      : rows.some((c) => c.outstanding !== '0')
+        ? 'owed'
+        : 'clear';
   if (rows.every((c) => c.invoiceTotal === '0')) return 'invoice';
   if (rows.every((c) => c.paymentTotal === '0')) return 'payment';
   if (s.newRecordsSinceRun && rows.some((c) => c.unapplied !== '0' && c.outstanding !== '0'))
     return 'match';
   if (s.counts.total || rows.some((c) => c.unapplied !== '0')) return 'review';
-  if (rows.some((c) => c.outstanding !== '0')) return 'owed';
-  return 'clear';
+  return 'review';
 }
 
 @Component({
@@ -196,6 +211,33 @@ export function nextTask(s: CurrentWork) {
           }
         </p>
       }
+      @if (task() === 'reviewed' || task() === 'owed' || task() === 'clear') {
+        <section class="prompt" role="status">
+          <div class="step">
+            <img width="52" height="52" src="reviewed.svg" alt="" class="little-check" />
+            <div>
+              <h2>{{ task() === 'clear' ? 'All tidy!' : 'Review complete' }}</h2>
+              <p>
+                {{
+                  task() === 'clear'
+                    ? 'No current payment or evidence issues. All invoices are settled.'
+                    : 'All payments have been reviewed. Your records are saved.'
+                }}
+              </p>
+              @for (row of s.progress; track row.control.currency) {
+                @let c = row.control;
+                @if (c.unapplied !== '0') {
+                  <p>{{ c.unapplied | minor: c.currency }} remains unapplied.</p>
+                }
+                @if (c.outstanding !== '0') {
+                  <p>{{ c.outstanding | minor: c.currency }} in invoices remains outstanding.</p>
+                }
+              }
+            </div>
+          </div>
+          <a class="button primary" [routerLink]="[base, 'export']">Export results</a>
+        </section>
+      }
     }
   }`,
 })
@@ -213,12 +255,9 @@ export class Progress {
   template: `
     @if (state(); as s) {
       @if (task() !== 'check') {
-        @if (task() !== 'match') {
+        @if (task() !== 'match' && !s.reviewComplete) {
           <section class="prompt">
             <div class="step">
-              @if (task() === 'clear') {
-                <span class="seal" aria-hidden="true">✓</span>
-              }
               <div>
                 @switch (task()) {
                   @case ('start') {
@@ -237,32 +276,13 @@ export class Progress {
                     <h2>Let’s take a closer look.</h2>
                     <p>Check the remaining payments and any issues with your files.</p>
                   }
-                  @case ('owed') {
-                    <h2>No review items left.</h2>
-                    <p>Some invoices are still outstanding. You can import payments as they arrive.</p>
-                  }
-                  @case ('clear') {
-                    <h2>All tidy!</h2>
-                    <p>
-                      Payments are allocated, invoices are settled and there’s nothing left to review.
-                    </p>
-                  }
                 }
               </div>
             </div>
             @switch (task()) {
               @case ('review') {
-                <a class="button primary" [routerLink]="[base, 'exceptions']">Review current work</a>
-              }
-              @case ('clear') {
-                <a class="button primary" [routerLink]="[base, 'export']">Export results</a>
-              }
-              @case ('owed') {
-                <a
-                  class="button primary"
-                  [routerLink]="[base, 'invoices']"
-                  [queryParams]="{ status: 'AVAILABLE' }"
-                  >View outstanding invoices</a
+                <a class="button primary" [routerLink]="[base, 'exceptions']"
+                  >Review payments and issues</a
                 >
               }
               @default {
@@ -417,7 +437,7 @@ export class FinanceOverview {}
       <summary>Technical downloads</summary>
       <p>
         <a [href]="url + '/export'" download>Export workspace (JSONL)</a> ·
-        <a [href]="url + '/current-work?download=true'" download>Current work (JSON)</a>
+        <a [href]="url + '/current-work?download=true'" download>Review status (JSON)</a>
       </p>
     </details>
     <p class="hint">These reports can’t restore your workspace. Back up the database separately.</p>
@@ -432,7 +452,7 @@ export class Reports {
     ['allocations', 'Allocation history', 'Follow each payment, including reversals'],
     [
       'work',
-      'Current work',
+      'Payments to review',
       'Check the records in each review group. Balances may repeat across issues.',
     ],
   ];

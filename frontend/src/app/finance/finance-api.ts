@@ -55,6 +55,7 @@ export interface PostedLine extends AllocationLine {
 }
 
 export interface BalancePreview {
+  paymentReviewVersion: number;
   revision: number;
   balances: {
     id: string;
@@ -140,7 +141,32 @@ interface Counts {
   categories: Record<string, number>;
 }
 
+export interface PaymentDecision {
+  id: string;
+  paymentId: string;
+  sourceId: string;
+  sourceNamespace: string;
+  customer: string | null;
+  remainingMinor: string;
+  currency: string;
+  action: 'LEAVE' | 'REOPEN';
+  actor: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface PaymentContext {
+  payment: Balance;
+  customer: string | null;
+  invoices: number;
+  openInvoices: number;
+  token: string | null;
+  reviewed: PaymentDecision | null;
+}
+
 export interface CurrentWork {
+  reviewComplete: boolean;
+  paymentContexts: Record<string, PaymentContext>;
   version: number;
   revision: number;
   asOf: string;
@@ -174,10 +200,31 @@ export function balanceConflict(error: unknown): boolean {
   );
 }
 
-// One navigation within the workspace. Keep operator input and receipts out of URLs and storage.
+// Optional browser preferences only. Keep drafts, reasons, balances and receipts in memory.
+export function preference(key: string, value?: string) {
+  try {
+    if (value !== undefined) localStorage.setItem('clerklet.' + key, value);
+    return localStorage.getItem('clerklet.' + key) ?? '';
+  } catch {
+    return '';
+  }
+}
 @Injectable({ providedIn: 'root' })
 export class AllocationContext {
-  operator = '';
+  private reviewer = '';
+  private workspace = '';
+  begin(id: string) {
+    this.workspace = id;
+    this.reviewer = preference('reviewer.' + id);
+  }
+  get operator() {
+    return this.reviewer;
+  }
+  set operator(name: string) {
+    this.reviewer = name;
+    if (this.workspace) preference('reviewer.' + this.workspace, name);
+  }
+  notice = '';
   queue?: {
     workspace: string;
     selected: string;
@@ -213,6 +260,7 @@ export interface AdvisoryRank {
 }
 
 export interface ReviewCommand {
+  paymentReviewVersion?: number;
   proposalId: string | null;
   action: ReviewAction;
   actor: string;
@@ -278,6 +326,37 @@ export class FinanceApi {
 
   current(id: string) {
     return firstValueFrom(this.http.get<CurrentWork>(this.url(id) + '/current-work'));
+  }
+
+  sources(id: string) {
+    return firstValueFrom(this.http.get<string[]>(this.url(id) + '/sources'));
+  }
+  eligible(id: string, payment: string, page: number) {
+    return firstValueFrom(
+      this.http.get<Page<Balance>>(this.url(id) + '/payments/' + payment + '/invoices', {
+        params: { page },
+      }),
+    );
+  }
+  paymentHistory(id: string, page: number, payment?: string) {
+    return firstValueFrom(
+      this.http.get<Page<PaymentDecision>>(this.url(id) + '/payment-reviews', {
+        params: payment ? { payment, page } : { page },
+      }),
+    );
+  }
+  paymentDecision(
+    id: string,
+    payment: string,
+    requestId: string,
+    command: { token: string; actor: string; reason: string; action: PaymentDecision['action'] },
+  ) {
+    return firstValueFrom(
+      this.http.post<PaymentDecision>(this.url(id) + '/payments/' + payment + '/reviews', {
+        requestId,
+        ...command,
+      }),
+    );
   }
 
   controls(id: string) {
@@ -355,11 +434,13 @@ export class FinanceApi {
     actor: string,
     reason: string,
     sourceExceptionId: string | null = null,
+    paymentReviewVersion?: number,
   ) {
     return firstValueFrom(
       this.http.post<Settlement>(`${this.url(id)}/allocations`, {
         requestId,
         sourceExceptionId,
+        paymentReviewVersion,
         expectedRevision,
         lines,
         actor,

@@ -1,3 +1,4 @@
+import {PaymentHistory} from './payment-review';
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -21,7 +22,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
 
 @Component({
   imports: [
-    FinanceChanges,
+    FinanceChanges,PaymentHistory,
     RouterLink,
     DatePipe,
     FormsModule,
@@ -45,7 +46,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
     @if (saved()) {
       <p class="notice success" role="status">
         Reversal committed. The original allocation remains in history.
-        <a routerLink="../exceptions">Review current work</a>
+        <a routerLink="../exceptions">Review payments and issues</a>
       </p>
     }
     @if (error()) {
@@ -111,7 +112,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
                       <p>This reverses every line in this group. Other transactions stay in place.</p>
                       <app-finance-changes [value]="preview" />
                       <label class="field"
-                        >Operator ID<input name="actor" maxlength="120" [(ngModel)]="actor" required
+                        >Reviewed by<input name="actor" maxlength="120" [(ngModel)]="actor" required
                       /></label>
                       <label class="field"
                         >Reversal reason<textarea
@@ -160,6 +161,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
     } @else if (section() === 'decisions') {
       <section class="panel" aria-labelledby="review-audit">
         <div class="panel-header"><h2 id="review-audit">Review decisions</h2></div>
+        <div class="inset form-stack"><app-payment-history/><h3>Saved match decisions</h3></div>
         @if (decisions(); as data) {
           @if (data.items.length) {
             <div class="table-scroll">
@@ -167,7 +169,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
                 <thead>
                   <tr>
                     <th scope="col">Decision</th>
-                    <th scope="col">Operator</th>
+                    <th scope="col">Reviewed by</th>
                     <th scope="col">Reason</th>
                     <th scope="col">Resulting state</th>
                     <th scope="col">Recorded</th>
@@ -193,7 +195,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
               (pageChange)="loadDecisions($event)"
             />
           } @else {
-            <p class="inset hint">No review decisions have been recorded.</p>
+            <p class="inset hint">No saved match decisions have been recorded.</p>
           }
         } @else if (!error()) {
           <p class="inset hint" role="status">Loading decisions…</p>
@@ -310,7 +312,7 @@ export class FinanceAudit {
     { key: 'decisions', label: 'Decisions' },
   ];
   readonly section = signal(
-    location.hash === '#imports' ? 'imports' : location.hash === '#runs' ? 'runs' : 'allocations',
+    location.hash === '#decisions'?'decisions':location.hash === '#imports' ? 'imports' : location.hash === '#runs' ? 'runs' : 'allocations',
   );
   readonly impact = signal<BalancePreview | null>(null);
   readonly batches = signal<Page<ImportBatch> | null>(null);

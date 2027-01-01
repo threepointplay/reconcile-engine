@@ -18,6 +18,12 @@ export class LabelPipe implements PipeTransform {
     if (!value) {
       return '—';
     }
+    const names:Record<string,string>={
+      REVIEW_CANDIDATE:'Suggested match',AMBIGUOUS_GROUP:'Multiple possible matches',
+      UNAPPLIED_OVERPAYMENT:'Overpayment',NO_CANDIDATES:'No suggested match',REFERENCE_REVIEW:'Invoice reference',
+      COMPETING_REFERENCES:'Competing payments',REFERENCE_UNRESOLVED:'Check invoice reference'
+    };
+    if(names[value])return names[value];
     const phrase = value.toLowerCase().replaceAll('_', ' ');
     return phrase[0].toUpperCase() + phrase.slice(1);
   }

@@ -867,11 +867,14 @@ details[open] > summary {
   max-width: 470px;
 }
 .welcome.returning {
-  max-width: 955px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: 5vw;
-  align-items: start;
+  max-width: 710px;
+  margin-top: 5vh;
+}
+.returning .finance-actions {
+  margin-bottom: 1.2rem;
+}
+.returning .recent {
+  max-height: 45vh;
 }
 .intro {
   text-align: center;
@@ -1271,4 +1274,34 @@ table {
   .review-detail .field-grid {
     grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr);
   }
+}
+.cash {
+ display:block;
+ font-size:1.85rem;
+ color:var(--accent);
+ font-variant-numeric:tabular-nums;
+ line-height:1.2;
+}
+.payment-heading .issue{
+ color:var(--accent);
+ font-weight:650;
+ margin:0.6rem 0 0.15rem;
+}
+.review-form,.history-event {
+ padding:14px;
+ background:var(--soft);
+ border-radius:10px;
+}
+.history-event{margin:0.6rem 0;}
+.payment-heading small{margin-left:0.7rem}
+.match-result{padding:14px 18px;}
+.match-result h2{font-size:1.1rem;}
+.advisory summary{font-size:.9rem;}
+.review-detail.form-stack{gap:12px;}
+.review-detail .finance-candidate{padding:12px;}
+.review-detail .finance-candidate > * + *{margin-top:7px;}
+.review-detail .finance-candidate p{color:var(--muted);}
+.review-detail .finance-actions{align-items:center;}
+@media(prefers-reduced-motion:no-preference){
+ .review-detail,.little-check,.review-form,.notice.success{animation:arrive 170ms ease-out;}
 }
