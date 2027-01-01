@@ -8,6 +8,18 @@ Import CSVs from your invoicing tool and your bank. Check which payments went to
 
 [Getting started](docs/clerklet.md) · [Screens and verification](docs/phase-3-4/README.md) · [Deployment, backups and recovery](docs/v4-deployment.md)
 
+### Copyright
+
+Reconcile Engine has evolved into **Clerklet**, a proprietary invoice and payment reconciliation application under active commercial development.
+
+This repository is maintained for technical demonstration and portfolio review. Future product development continues privately.
+
+**Copyright © 2027. All rights reserved.**
+
+Public availability of this repository does not constitute an open-source license. Unauthorized reproduction, modification, redistribution, or commercial use of the proprietary source code is prohibited, except where permitted by applicable law, previously granted licenses, or GitHub's Terms of Service.
+
+Third-party components remain subject to their respective licenses.
+
 ## Launch Clerklet
 
 **Windows x64 evaluation build** · Extract the entire standalone ZIP, then double-click **Clerklet.exe**. Keep the small window open and choose **Quit Clerklet** when finished. This unsigned candidate is for local acceptance. [Windows quick start](deploy/standalone/Start%20here.txt) · [Package and verification](docs/standalone/README.md)
