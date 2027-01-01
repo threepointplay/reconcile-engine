@@ -49,7 +49,7 @@ class PaymentReviews {
             int openInvoices,
             String token,
             Decision reviewed,
-            String evidence) {}
+            @com.fasterxml.jackson.annotation.JsonIgnore String evidence) {}
 
     private record Previous(Decision decision, String evidence) {}
 
@@ -237,8 +237,7 @@ class PaymentReviews {
                                 group.category(),
                                 proposals);
                 Previous last = latest.get(p.id());
-                // Compare
-                // material facts independently from the event identity used for replay.
+                // Keep the last event identity out of the material comparison.
                 String token =
                         eligible
                                 ? allocations.digest(

@@ -209,9 +209,13 @@ WHERE m.workspace_id=? AND m.run_id=? GROUP BY a.currency ORDER BY a.currency
                                         p.lines().stream()
                                                 .noneMatch(l -> reviewed.contains(l.paymentId())))
                         .toList();
+        String category =
+                proposals.isEmpty()
+                        ? "NO_CANDIDATES"
+                        : proposals.size() == 1 ? "REVIEW_CANDIDATE" : "AMBIGUOUS_GROUP";
         return new Item(
                 related.getFirst().id(),
-                item.category(),
+                category,
                 "Some payments in this group were left unapplied. Check the remaining options against your records.",
                 item.status(),
                 item.currency(),

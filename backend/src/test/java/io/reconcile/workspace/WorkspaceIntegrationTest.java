@@ -505,6 +505,33 @@ class WorkspaceIntegrationTest {
         assertThat(work(w).at("/counts/total").asInt()).isOne();
     }
 
+    @Test
+    void advisoryCannotRankCashThatHasBeenLeftUnapplied() throws Exception {
+        var w = persistentWorkspace();
+        importV4(w, UUID.randomUUID(), "invoice", INVOICES, "{}");
+        importV4(
+                w,
+                UUID.randomUUID(),
+                "payment",
+                PAYMENTS.substring(0, PAYMENTS.indexOf("PAY-2")),
+                "{}");
+        match(w, false);
+        var initial = work(w);
+        var payment = recordId(w, "payment", "PAY-1");
+        var path =
+                w
+                        + "/exceptions/"
+                        + initial.at("/conditions/0/sourceExceptionId").asText()
+                        + "/advice";
+        command(w + "/payments/" + payment + "/reviews", intent(initial, payment, "LEAVE"));
+        mvc.perform(post(path))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("abstained"))
+                .andExpect(jsonPath("$.reason").value("no_eligible_proposals"))
+                .andExpect(jsonPath("$.ranked").isEmpty());
+        assertThat(work(w).at("/progress/0/control")).isEqualTo(initial.at("/progress/0/control"));
+    }
+
     private String persistentWorkspace() throws Exception {
         String path = "/api/v4/workspaces";
         UUID id = UUID.randomUUID();

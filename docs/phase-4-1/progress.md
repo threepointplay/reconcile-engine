@@ -13,3 +13,12 @@ Offline Maven verify and Spotless passed, 52 tests with zero failures or skips. 
 ## Workspace and review checkpoint
 
 3–5. Added completion and export alongside unchanged per-currency progress, returning Continue with latest workspace status, advanced verified source selection, editable reviewer memory, live leave and reopen controls, register and decision history, and an optional ranking disclosure. Local preferences are scoped by workspace on this browser. No financial drafts stored persistently. Initial production build, lint and 13 Angular tests passed. Next implement the contextual manual editor, adapt browser selectors and verify the whole path.
+
+## Manual and acceptance checkpoint
+
+6–7. Implemented the single payment view, compatible invoice choices with paging, empty state, explicit advanced lines, retained draft handling, revised review hierarchy and reduced-motion feedback. All 12 pre-existing Edge scenarios passed with the first build. Python 107, Angular 13 and launcher 6 passed with no skips. Two new scenarios passed individually after correcting selectors for the reason select and saving receipt. Observed CAD 240/255, 15 unapplied, 40 outstanding and separate USD 35. Read-only mock ranking recommended Maple and abstained on the ambiguous sample. The live provider remains untouched.
+
+8. In progress. Adjusted the two-currency layout to show completion higher up, tightened ranking eligibility to exclude held lines, and clarified selection in a group. Next check final-mvn.log, rebuild the test stack using backend/target/workspace.jar, compare restart hashes for the verified Harbour fixture and run Edge with advice off and mock. Preserve original .tools/p34/ux. Capture final images, finish docs and test owner startup and shutdown.
+
+
+The final Java run passed all 53 tests and Spotless. Ranking now checks current eligible proposals before and after provider access, including when the saved group contains a held payment. The new advisory regression verifies abstention before contacting a provider for held cash. The offline acceptance copy is under .tools/p41-acceptance on ports 21645–21648. Next verify both local advisory modes and inspect final screenshots.

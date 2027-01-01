@@ -25,20 +25,20 @@ import tools.jackson.databind.ObjectMapper;
 class ProposalAdvice {
     private final WorkspaceMatching matching;
     private final AllocationService allocations;
-    private final FinanceStore store;
+    private final CurrentWork work;
     private final RestClient client;
     private final ObjectMapper mapper;
 
     ProposalAdvice(
             WorkspaceMatching matching,
             AllocationService allocations,
-            FinanceStore store,
+            CurrentWork work,
             ObjectMapper mapper,
             RestClient.Builder builder,
             @Value("${reconcile.processor-url}") String processor) {
         this.matching = matching;
         this.allocations = allocations;
-        this.store = store;
+        this.work = work;
         this.mapper = mapper;
         var transport = new SimpleClientHttpRequestFactory();
         transport.setConnectTimeout(Duration.ofSeconds(2));
@@ -49,13 +49,16 @@ class ProposalAdvice {
     Advice suggest(UUID workspace, UUID exception) {
         var item = matching.getException(workspace, exception);
         if (!item.reviewState().equals("OPEN")) return empty("abstained", "review_closed");
-        long revision = store.workspace(workspace, false).revision();
+        // A saved group can contain payments that have since been left unapplied.
+        var snapshot = work.read(workspace);
+        long revision = snapshot.revision();
+        Set<UUID> visible = visibleProposals(snapshot, exception);
         Map<UUID, Balance> records = new HashMap<>();
         item.related().forEach(record -> records.put(record.id(), record));
         Map<String, Proposal> eligible = new LinkedHashMap<>();
         List<Candidate> candidates = new ArrayList<>();
         for (Proposal proposal : item.proposals()) {
-            if (proposal.decision() != null) continue;
+            if (proposal.decision() != null || !visible.contains(proposal.id())) continue;
             try {
                 if (allocations.preview(workspace, proposal.lines()).revision() != revision)
                     return empty("abstained", "workspace_changed");
@@ -112,8 +115,10 @@ class ProposalAdvice {
                         .forEach(proposal -> stillOpen.add(proposal.id()));
             }
             var ranked = result.ranked().stream().map(alias -> eligible.get(alias).id()).toList();
-            if (store.workspace(workspace, false).revision() != revision
-                    || !stillOpen.containsAll(ranked)) {
+            var latest = work.read(workspace);
+            if (latest.revision() != revision
+                    || !stillOpen.containsAll(ranked)
+                    || !visibleProposals(latest, exception).equals(visible)) {
                 return empty("abstained", "workspace_changed");
             }
             return new Advice(
@@ -128,6 +133,18 @@ class ProposalAdvice {
         } catch (RestClientException | JacksonException error) {
             return empty("unavailable", "processor_unavailable");
         }
+    }
+
+    private static Set<UUID> visibleProposals(CurrentWork.Snapshot state, UUID exception) {
+        return state.conditions().stream()
+                .filter(
+                        c ->
+                                exception.equals(c.sourceExceptionId())
+                                        && "OPEN".equals(c.reviewState()))
+                .flatMap(c -> c.proposals().stream())
+                .filter(p -> p.decision() == null)
+                .map(Proposal::id)
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private static String evidence(String evidence) {
