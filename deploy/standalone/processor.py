@@ -8,6 +8,7 @@ from threading import Thread
 
 from waitress import serve
 
+from reconcile_engine.ai_provider import configuration_lock
 from reconcile_engine.processor import MAX_REQUEST_BYTES, application
 
 
@@ -20,9 +21,10 @@ def private_request(environ, start):
 
 def configure(line):
     settings = json.loads(line)
-    os.environ["RECONCILE_V4_AI_MODE"] = settings["Mode"]
-    for key, field in (("ENDPOINT", "Endpoint"), ("MODEL", "Model"), ("API_KEY", "ApiKey")):
-        os.environ["RECONCILE_AI_" + key] = settings[field] if settings["Mode"] == "live" else ""
+    with configuration_lock:
+        os.environ["RECONCILE_V4_AI_MODE"] = settings["Mode"]
+        for key, field in (("ENDPOINT", "Endpoint"), ("MODEL", "Model"), ("API_KEY", "ApiKey")):
+            os.environ["RECONCILE_AI_" + key] = settings[field] if settings["Mode"] == "live" else ""
 
 
 def watch_settings():

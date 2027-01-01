@@ -74,10 +74,12 @@ function fileError(control: AbstractControl<File | null>): Record<string, boolea
             <span class="field-error">Enter a whole number between 0 and 3,652,058.</span>
           }
           <label class="checkbox">
-            <input type="checkbox" formControlName="ai" /> Request AI recommendations
+            <input type="checkbox" formControlName="ai" /> Ask Clerklet for AI suggestions on this run
           </label>
           <p class="hint">
-            Uses the configured provider for eligible cases. Recommendations are advisory.
+            This earlier workflow may send descriptions, customer names and purchase orders to your
+            configured AI provider to compare eligible matches, including on retries. Check permission
+            and provider fees first. Suggestions never apply money.
           </p>
         </div>
       </section>

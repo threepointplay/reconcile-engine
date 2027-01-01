@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { messageFor } from '../shared/api';
 import { MinorPipe } from '../shared/presentation';
+import { Desktop } from '../desktop';
 import {
   AllocationContext,
   Control,
@@ -22,7 +23,9 @@ import {
     @if (workspace(); as item) {
       <header class="page-header">
         <h1>{{ item.name }}</h1>
-        <a class="button" routerLink="export">Export ↓</a>
+        <a class="button" routerLink="export" (click)="desktop.activity($event, item.id, item.revision)"
+          >Export ↓</a
+        >
       </header>
       @if (item.id === '1683c444-f29a-4610-9387-f245b82fee04') {
         <p class="sample">
@@ -34,6 +37,7 @@ import {
         @for (tab of tabs; track tab.path) {
           <a
             [routerLink]="tab.path"
+            (click)="desktop.activity($event, item.id, item.revision)"
             routerLinkActive="active"
             [routerLinkActiveOptions]="{ exact: tab.path === './' }"
             ariaCurrentWhenActive="page"
@@ -54,6 +58,7 @@ import {
   `,
 })
 export class PersistentWorkspace {
+  readonly desktop = inject(Desktop);
   readonly router = inject(Router);
   readonly workspace = signal<Workspace | null>(null);
   readonly error = signal('');

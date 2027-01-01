@@ -106,10 +106,8 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
         var origin = $"http://127.0.0.1:{target.Port}/";
         var service = $"http://127.0.0.1:{port}";
         var ui = new Uri(Path.Combine(files.Runtime, "ui") + Path.DirectorySeparatorChar).AbsoluteUri;
-        backend = Start(@"java\bin\java.exe",
-            ["-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx512m", "-jar", Path.Combine(files.Runtime, "workspace.jar")],
-            new()
-            {
+        var environment = new Dictionary<string, string>
+        {
                 ["SPRING_CONFIG_LOCATION"] = "classpath:/",
                 ["SPRING_PROFILES_ACTIVE"] = "desktop",
                 ["SERVER_PORT"] = target.Port.ToString(),
@@ -120,7 +118,27 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
                 ["CLERKLET_UI"] = ui,
                 ["CLERKLET_PROCESSOR_KEY"] = processorKey,
                 ["CLERKLET_INSTANCE"] = instance,
-            });
+        };
+        var config = Path.Combine(files.Runtime, "sharing.txt");
+        if (File.Exists(config))
+        {
+            try
+            {
+                if (File.ReadAllLines(config) is [var region, var token, var version] && region is "us" or "eu")
+                {
+                    environment["CLERKLET_REGION"] = region;
+                    environment["CLERKLET_TOKEN"] = token;
+                    environment["CLERKLET_VERSION"] = version;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                files.Log("Sharing configuration unavailable");
+            }
+        }
+        backend = Start(@"java\bin\java.exe",
+            ["-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx512m", "-jar", Path.Combine(files.Runtime, "workspace.jar")],
+            environment);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(TimeSpan.FromSeconds(110));
         files.Log("Waiting for the workspace");

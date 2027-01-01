@@ -137,8 +137,8 @@ test('opens the seeded offline sample and exposes cross-batch results and audit 
   await page.getByRole('button', { name: 'Multiple possible matches', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Proposal 2', exact: true })).toBeVisible();
   if (process.env['E2E_ADVISORY_MODE'] === 'mock') {
-    await page.getByText('Optional advice on these matches').click();
-    await page.getByRole('button', { name: 'Request advisory ranking' }).click();
+    await page.getByText('Need a second pair of eyes? Ask Clerklet').click();
+    await page.getByRole('button', { name: 'Ask Clerklet', exact: true }).click();
     await expect(page.getByText('Simulated advisory', { exact: true })).toBeVisible();
     await expect(page.getByText(/No match recommended/)).toBeVisible();
   }

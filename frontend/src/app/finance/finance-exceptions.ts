@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { messageFor, Page } from '../shared/api';
 import { PaymentReview } from './payment-review';
+import { Desktop } from '../desktop';
 import { Progress } from './persistent-workspace';
 import { LabelPipe, MinorPipe, Pagination } from '../shared/presentation';
 import {
@@ -43,6 +44,7 @@ import { FinanceChanges, FinanceLines } from './finance-tables';
   templateUrl: './finance-exceptions.html',
 })
 export class FinanceExceptions {
+  readonly desktop = inject(Desktop);
   readonly id = workspaceId();
   readonly api = inject(FinanceApi);
   readonly current = signal<CurrentWork | null>(null);

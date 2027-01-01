@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import re
 import shutil
 import sys
@@ -13,7 +14,7 @@ TOOLS = ROOT / ".tools"
 BUILD = TOOLS / "standalone"
 VERSION = "4.2.0-rc.1"
 NAME = f"Clerklet-{VERSION}-windows-x64"
-PG = TOOLS / "postgresql-17.12-1.zip"
+PG = TOOLS / "postgresql-17.12-4.zip"
 JDK = TOOLS / "jdk21/jdk21.0.13_1"
 PYTHON = TOOLS / "python/cpython-3.12.16-windows-x86_64-none"
 PACKAGES = ROOT / ".venv/Lib/site-packages"
@@ -26,7 +27,7 @@ def digest(path: Path) -> str:
 
 
 def postgres(runtime: Path, notices: Path) -> None:
-    if digest(PG) != "a2cd8a774389347b70be7748ac4a37ef43cb6ee539c5fc3e85ae264b15e4a04c":
+    if digest(PG) != "a8cc32b7b87f849fe02f53a07a08f5f3fea1941bd607d347f1454e0502806a08":
         raise ValueError("Unexpected EDB archive")
     tools = {"postgres", "pg_ctl", "initdb", "psql", "createdb", "pg_dump", "pg_restore"}
     with zipfile.ZipFile(PG) as archive:
@@ -90,7 +91,7 @@ def python(runtime: Path, notices: Path) -> None:
         ))
         for license_file in dist.rglob("*"):
             if license_file.is_file() and license_file.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")):
-                shutil.copyfile(license_file, notices / f"{name}-{version}-{license_file.name}.txt")
+                shutil.copyfile(license_file, notices / f"{name}-{version}-{license_file.stem}.txt")
     shutil.copyfile(PACKAGES / "_duckdb.cp312-win_amd64.pyd", site / "_duckdb.cp312-win_amd64.pyd")
     shutil.copyfile(JDK / "bin/msvcp140.dll", home / "msvcp140.dll")
     shutil.copytree(ROOT / "src/reconcile_engine", site / "reconcile_engine",
@@ -116,6 +117,10 @@ def licenses(runtime: Path, notices: Path) -> None:
 
 
 def assemble(bundle: Path) -> None:
+    if digest(TOOLS / "jdk21.zip") != "e91d8d38fe7af1e13ddde5c65d6c0cdd62d68fe091e9003464f5b45c422fb683":
+        raise ValueError("Unexpected Corretto archive")
+    if len(list((ROOT / "backend/src/main/resources/db/migration").glob("V*.sql"))) != 7:
+        raise ValueError("Update and test the launcher's pre-upgrade schema check")
     bundle.mkdir(parents=True)
     runtime = bundle / "runtime"
     notices = runtime / "notices"
@@ -125,9 +130,20 @@ def assemble(bundle: Path) -> None:
     web = ROOT / "frontend/dist/workspace"
     shutil.copytree(web / "browser", runtime / "ui", ignore=shutil.ignore_patterns("*.map"))
     index = runtime / "ui/index.html"
-    index.write_text(index.read_text(encoding="utf-8").replace(
-        "<head>", '<head><meta name="clerklet-desktop" content="true">'
-    ), encoding="utf-8")
+    tags = '<meta name="clerklet-desktop" content="true">'
+    token = os.environ.get("CLERKLET_RELEASE_PROJECT_TOKEN")
+    if token:
+        region = os.environ.get("CLERKLET_RELEASE_REGION")
+        if region not in ("eu", "us") or not re.fullmatch(r"phc_[a-zA-Z0-9]+", token):
+            raise ValueError("Use only a PostHog public project token and specify us or eu")
+        tags += '<meta name="clerklet-sharing" content="true">'
+        (runtime / "sharing.txt").write_text(f"{region}\n{token}\n{VERSION}\n", encoding="ascii")
+    # Angular's inline critical CSS uses an onload handler blocked by the desktop CSP.
+    html = index.read_text(encoding="utf-8").replace("<head>", "<head>" + tags)
+    html = html.replace(' media="print" onload="this.media=\'all\'"', "")
+    if " onload=" in html or "clerklet-desktop" not in html:
+        raise ValueError("Check Angular index compatibility with desktop content policy")
+    index.write_text(html, encoding="utf-8")
     shutil.copyfile(web / "3rdpartylicenses.txt", notices / "Angular.txt")
     shutil.copytree(BUILD / "java", runtime / "java")
     postgres(runtime, notices)

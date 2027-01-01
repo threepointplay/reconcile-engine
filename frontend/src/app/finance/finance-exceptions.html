@@ -308,12 +308,11 @@
 
               @if (!run && item.reviewState === 'OPEN' && item.proposals.length) {
                 <details class="advisory">
-                  <summary>Optional advice on these matches</summary>
+                  <summary>Need a second pair of eyes? Ask Clerklet</summary>
                   <p class="hint">
-                    Request a ranking only if you want a second opinion. In live mode your configured
-                    provider receives match labels, evidence types, line counts and date gaps. No names,
-                    record numbers or amounts are sent. Advice never applies money. Verify the evidence
-                    yourself.
+                    AI can suggest a match. When enabled, your configured provider receives match labels,
+                    evidence types, line counts and date gaps. No names, record numbers or amounts are
+                    sent. Just a suggestion. You're always in charge.
                   </p>
                   <div class="finance-actions">
                     <button
@@ -322,7 +321,7 @@
                       [disabled]="advising() || busy()"
                       (click)="requestAdvice()"
                     >
-                      {{ advising() ? 'Requesting advisory…' : 'Request advisory ranking' }}
+                      {{ advising() ? 'Taking a closer look…' : 'Ask Clerklet' }}
                     </button>
                   </div>
                   @if (advice(); as result) {
@@ -330,7 +329,7 @@
                       @if (result.mode === 'mock') {
                         <strong>Simulated advisory</strong>
                       } @else if (result.mode === 'live') {
-                        <strong>Model advisory</strong>
+                        <strong>Ask Clerklet · AI suggestion</strong>
                       }
                       @switch (result.status) {
                         @case ('recommended') {
@@ -343,13 +342,15 @@
                           <p>No match recommended. {{ result.reason | label }}</p>
                         }
                         @case ('disabled') {
-                          <p>Advisory ranking is disabled.</p>
+                          <p>Ask Clerklet is off. You can still review these matches yourself.</p>
+                          @if (desktop.available) {
+                            <button class="link" type="button" (click)="desktop.setup()">
+                              Set up Ask Clerklet
+                            </button>
+                          }
                         }
                         @case ('unavailable') {
-                          <p>
-                            Advisory ranking is unavailable. The evidence and review controls are
-                            available.
-                          </p>
+                          <p>Ask Clerklet couldn’t check this one. You can still review it yourself.</p>
                         }
                       }
                     </div>

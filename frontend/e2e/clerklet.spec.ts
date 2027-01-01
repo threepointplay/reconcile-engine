@@ -372,21 +372,21 @@ test('Harbour, Maple and Cedar finish review with real residual balances and an 
   page.on('request', (r) => {
     if (r.url().endsWith('/advice')) adviceRequests++;
   });
-  await page.getByText('Optional advice on these matches').click();
+  await page.getByText('Need a second pair of eyes? Ask Clerklet').click();
   await expect(page.getByText(/your configured provider receives/)).toBeVisible();
   expect(adviceRequests).toBe(0);
   const before = await current();
   if (process.env['E2E_ADVISORY_MODE'] === 'mock' || process.env['E2E_ADVISORY_MODE'] === 'off') {
-    await button(page, 'Request advisory ranking').click();
+    await button(page, 'Ask Clerklet').click();
     if (process.env['E2E_ADVISORY_MODE'] === 'mock') {
       await expect(page.getByText(/Suggested order match 1/)).toBeVisible();
       await shot(page, 'advice');
-    } else await expect(page.getByText(/Advisory ranking is disabled/)).toBeVisible();
+    } else await expect(page.getByText(/Ask Clerklet is off/)).toBeVisible();
     expect(adviceRequests).toBe(1);
     expect((await current()).progress).toEqual(before.progress);
     expect((await current()).reviews).toBe(0);
   }
-  await page.getByText('Optional advice on these matches').click();
+  await page.getByText('Need a second pair of eyes? Ask Clerklet').click();
   await button(page, 'Review match').click();
   await page.getByLabel('Reviewed by').fill('Jo');
   await page.getByLabel('Review reason').fill('Confirmed by Maple');

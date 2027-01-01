@@ -21,3 +21,11 @@ Initial checks found missing DuckDB version metadata, stale DirectoryInfo attrib
 Next check the expanded financial round trip, finish the settings UI and opt-in analytics, then build the release from fresh production outputs. ZIP, full integrated checks, abnormal shutdown, performance, notices and clean-machine testing remain open.
 
 Expanded integration harness passed 8 checks with no failures or skips. A real synthetic sample retained its full JSONL bytes after restore and another restart. A later workspace disappeared only in the restored copy. Corrupt input was rejected, bad Host and Origin were denied, and a workspace history deep link returned Angular.
+
+## Optional features and package checkpoint
+
+Added Ask Clerklet in Settings and saved proposal review, V3 text disclosure and atomic provider/key reads. Standalone builds default to Off without developer credentials. Usage sharing requires explicit release configuration, a deliberate click in an imported non-sample workspace and opt-in. This build has no production token or invitation. Tested Capture v1 locally including HTTP 503, offline failure, consent, daily deduplication, withdrawal and fresh opt-in. No external provider was contacted by the app.
+
+Maven verify passed 55 including integration and migration tests on temporary PostgreSQL 17.12 with mock advice. Initial sandbox JUnit cleanup denied access to the default temp directory. The verified run used a disposable repository temp directory. Angular passed 16 existing tests plus two targeted desktop tests. Production build and lint passed. Python passed 28 targeted checks and the Compose launcher passed six scenario groups. Both Compose configurations validate. Docker Desktop engine unavailable. No failed or skipped checks in the final runs above.
+
+Assembled 4.2.0-rc.1 with EDB 17.12-4 checked against the published hash. The desktop HTML loads the prod stylesheet directly to avoid CSP blocking the inline loader. Next inspect .tools/standalone/extracted.log, finish GUI recovery and browser checks, document results and licensing gaps. Do not publish.

@@ -5,10 +5,14 @@ import json
 import math
 import os
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Protocol
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+# Desktop settings can change between requests. Keep a key paired with its own endpoint.
+configuration_lock = Lock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,15 +116,17 @@ class ChatCompletionsProvider:
 
     @classmethod
     def from_env(cls) -> "ChatCompletionsProvider":
-        model = os.environ.get("RECONCILE_AI_MODEL", "").strip()
-        url = os.environ.get("RECONCILE_AI_ENDPOINT", "").strip()
+        with configuration_lock:
+            model = os.environ.get("RECONCILE_AI_MODEL", "").strip()
+            url = os.environ.get("RECONCILE_AI_ENDPOINT", "").strip()
+            key = os.environ.get("RECONCILE_AI_API_KEY", "")
         if not model or not url:
             raise ValueError("Set RECONCILE_AI_MODEL and RECONCILE_AI_ENDPOINT.")
         try:
             timeout = float(os.environ.get("RECONCILE_AI_TIMEOUT", "15"))
         except ValueError:
             raise ValueError("The AI timeout must be numeric.") from None
-        return cls(JsonEndpoint(url, os.environ.get("RECONCILE_AI_API_KEY", ""), timeout), model)
+        return cls(JsonEndpoint(url, key, timeout), model)
 
     def complete(
         self, instructions: str, evidence: dict[str, object], schema: dict[str, object]
