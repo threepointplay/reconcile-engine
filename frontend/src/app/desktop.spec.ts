@@ -34,10 +34,27 @@ describe('Desktop privacy', () => {
     http.expectNone(activity);
   });
 
+  it('keeps a disconnected tab distinct from an acknowledged quit', () => {
+    mark('desktop');
+    const desktop = TestBed.inject(Desktop);
+    http.expectOne('/api/desktop/state').flush('instance');
+    desktop.checkInstance();
+    http.expectOne('/api/desktop/state').error(new ProgressEvent('error'));
+    expect(desktop.disconnected()).toBe(true);
+    expect(desktop.terminal()).toBeNull();
+    desktop.checkInstance();
+    http.expectOne('/api/desktop/state').flush('instance');
+    expect(desktop.disconnected()).toBe(false);
+    desktop.checkInstance();
+    http.expectOne('/api/desktop/state').flush('replacement');
+    expect(desktop.terminal()).toBe('disconnected');
+  });
+
   it('excludes automation, empty and sample workspaces before the local signal', () => {
     mark('desktop');
     mark('sharing');
     const desktop = TestBed.inject(Desktop);
+    http.expectOne('/api/desktop/state').flush('instance');
     vi.stubGlobal('navigator', { webdriver: true });
     desktop.activity(click, 'real', 4);
     vi.stubGlobal('navigator', { webdriver: false });

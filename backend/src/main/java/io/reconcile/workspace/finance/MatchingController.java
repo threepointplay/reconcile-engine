@@ -124,9 +124,21 @@ class MatchingController {
         return matching.review(workspace, exception, command);
     }
 
+    @GetMapping("/advice-mode")
+    ResponseEntity<ProposalAdvice.Mode> mode(@PathVariable UUID workspace) {
+        store.workspace(workspace, false);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(advice.mode());
+    }
+
     @PostMapping("/exceptions/{exception}/advice")
-    ProposalAdvice.Advice advice(@PathVariable UUID workspace, @PathVariable UUID exception) {
-        return advice.suggest(workspace, exception);
+    ProposalAdvice.Advice advice(
+            @PathVariable UUID workspace,
+            @PathVariable UUID exception,
+            @RequestHeader(value = "X-Clerklet-Advice-Mode", defaultValue = "") @Size(max = 8)
+                    String mode) {
+        return advice.suggest(workspace, exception, mode);
     }
 
     @GetMapping("/reviews")

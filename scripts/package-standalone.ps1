@@ -4,7 +4,8 @@ param()
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $tools = Join-Path $root '.tools'
-$version = '4.2.0-rc.1'
+$version = '4.2.0-rc.2'
+if ($env:CLERKLET_RELEASE_PROJECT_TOKEN) { throw 'RC2 evaluation packages must have usage sharing unconfigured.' }
 $destination = "$root\dist\standalone\Clerklet-$version-windows-x64"
 if ((Test-Path $destination) -or (Test-Path "$destination.zip")) {
     throw 'Preserve the previous build in another folder before packaging.'

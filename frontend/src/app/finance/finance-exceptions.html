@@ -307,54 +307,116 @@
               }
 
               @if (!run && item.reviewState === 'OPEN' && item.proposals.length) {
-                <details class="advisory">
-                  <summary>Need a second pair of eyes? Ask Clerklet</summary>
-                  <p class="hint">
-                    AI can suggest a match. When enabled, your configured provider receives match labels,
-                    evidence types, line counts and date gaps. No names, record numbers or amounts are
-                    sent. Just a suggestion. You're always in charge.
-                  </p>
-                  <div class="finance-actions">
-                    <button
-                      class="button"
-                      type="button"
-                      [disabled]="advising() || busy()"
-                      (click)="requestAdvice()"
-                    >
-                      {{ advising() ? 'Taking a closer look…' : 'Ask Clerklet' }}
-                    </button>
-                  </div>
-                  @if (advice(); as result) {
-                    <div class="notice" role="status">
-                      @if (result.mode === 'mock') {
-                        <strong>Simulated advisory</strong>
-                      } @else if (result.mode === 'live') {
-                        <strong>Ask Clerklet · AI suggestion</strong>
+                <details #ask class="advisory" (toggle)="inspectAdvice(ask.open)">
+                  <summary>
+                    <span class="spark" aria-hidden="true">✧</span>
+                    <span>Ask Clerklet<small>Need a second pair of eyes?</small></span>
+                    <span class="chevron" aria-hidden="true"></span>
+                  </summary>
+                  <div class="ask-panel">
+                    @let currentMode = desktop.mode() ?? mode();
+                    @if (!currentMode) {
+                      <p role="status">Checking your settings…</p>
+                    } @else if (currentMode === 'off' || advice()?.status === 'disabled') {
+                      <p>
+                        Ask Clerklet is off. Get help with tricky matches if you’d like. You always have
+                        the final say.
+                      </p>
+                      @if (desktop.available) {
+                        <button
+                          class="button compact"
+                          type="button"
+                          (click)="desktop.setupRequested.next()"
+                        >
+                          Set up Ask Clerklet
+                        </button>
+                      } @else {
+                        <p class="hint">
+                          The person managing this installation can enable optional suggestions.
+                        </p>
                       }
-                      @switch (result.status) {
-                        @case ('recommended') {
+                    } @else if (currentMode === 'unavailable') {
+                      <p>I couldn’t check your settings. Close and reopen this section to try again.</p>
+                    } @else {
+                      @if (currentMode === 'mock') {
+                        <p>
+                          <strong>Offline demo</strong> · Try a simulated suggestion. Nothing leaves this
+                          computer.
+                        </p>
+                      } @else {
+                        <p>
+                          Ask your AI provider to suggest a match. This sends limited match details to
+                          your provider.
+                        </p>
+                        <details>
+                          <summary>What will I share?</summary>
                           <p>
-                            Suggested order {{ rankLabels(item, result) }}. Verify against the
-                            remittance.
+                            When you ask, your configured provider receives match labels, evidence types,
+                            line counts and date gaps. No names, record numbers or amounts are sent.
                           </p>
-                        }
-                        @case ('abstained') {
-                          <p>No match recommended. {{ result.reason | label }}</p>
-                        }
-                        @case ('disabled') {
-                          <p>Ask Clerklet is off. You can still review these matches yourself.</p>
-                          @if (desktop.available) {
-                            <button class="link" type="button" (click)="desktop.setup()">
-                              Set up Ask Clerklet
-                            </button>
-                          }
-                        }
-                        @case ('unavailable') {
-                          <p>Ask Clerklet couldn’t check this one. You can still review it yourself.</p>
-                        }
+                        </details>
                       }
-                    </div>
-                  }
+                      <button
+                        class="button compact"
+                        type="button"
+                        [disabled]="advising() || busy()"
+                        (click)="requestAdvice(currentMode)"
+                      >
+                        @if (advising()) {
+                          <span class="spinner"></span> Taking a closer look…
+                        } @else {
+                          Ask Clerklet
+                        }
+                      </button>
+                      <p class="hint">Just a suggestion. You’re always in charge.</p>
+                      @if (advice(); as result) {
+                        <div class="ask-result" role="status">
+                          @if (result.mode === 'live') {
+                            <strong>AI suggestion</strong>
+                          }
+                          @switch (result.status) {
+                            @case ('recommended') {
+                              <h3>This looks like a possible match.</h3>
+                              <p>
+                                Suggested order {{ rankLabels(item, result) }}. Check the original
+                                records before deciding.
+                              </p>
+                            }
+                            @case ('abstained') {
+                              <h3>I’m not quite sure about this one.</h3>
+                              @switch (result.reason) {
+                                @case ('competing_candidates') {
+                                  <p>
+                                    Several matches look possible. There isn’t enough evidence to choose
+                                    between them.
+                                  </p>
+                                }
+                                @case ('workspace_changed') {
+                                  <p>The records changed. Refresh the review before continuing.</p>
+                                }
+                                @case ('review_closed') {
+                                  <p>This review has already closed.</p>
+                                }
+                                @case ('no_eligible_proposals') {
+                                  <p>There are no available suggestions to compare.</p>
+                                }
+                                @default {
+                                  <p>I couldn’t find enough evidence to suggest a match.</p>
+                                }
+                              }
+                              <p>Compare the original records before deciding.</p>
+                            }
+                            @case ('unavailable') {
+                              <p>
+                                I couldn’t take a closer look right now. Check your settings or review
+                                the records yourself.
+                              </p>
+                            }
+                          }
+                        </div>
+                      }
+                    }
+                  </div>
                 </details>
               }
             }

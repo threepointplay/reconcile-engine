@@ -939,6 +939,12 @@ details[open] > summary {
 .returning .finance-actions {
   margin-bottom: 1.2rem;
 }
+.returning h1 + .finance-actions {
+  margin-top: 1rem;
+}
+.actions-pop button.quit {
+  color: var(--danger);
+}
 .returning .recent {
   max-height: 45vh;
 }
@@ -1371,8 +1377,137 @@ table {
 .match-result h2 {
   font-size: 1.1rem;
 }
-.advisory summary {
-  font-size: 0.9rem;
+.advisory {
+  background: #f2f8f4;
+  border: 1px solid #bad7c8;
+  border-radius: var(--radius);
+  color: var(--accent);
+}
+.advisory > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0.9rem 1rem;
+  font-size: 1rem;
+  font-weight: 680;
+  cursor: pointer;
+}
+.advisory > summary::-webkit-details-marker {
+  display: none;
+}
+.advisory > summary small {
+  display: block;
+  margin-top: 0.18rem;
+}
+.spark {
+  font-size: 1.65rem;
+  line-height: 1;
+  color: #246553;
+  vertical-align: middle;
+  margin-right: 0.25rem;
+}
+.chevron {
+  margin: 0 0.4rem 0 auto;
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+}
+.advisory[open] .chevron {
+  transform: rotate(225deg);
+}
+.ask-panel,
+.ask-result {
+  display: grid;
+  gap: 0.7rem;
+  justify-items: start;
+  font-size: 0.91rem;
+}
+.ask-panel {
+  padding: 0 1rem 1rem;
+}
+.ask-panel summary {
+  cursor: pointer;
+}
+.ask-result {
+  background: white;
+  padding: 1rem;
+  border-radius: 8px;
+  width: 100%;
+  color: var(--ink);
+}
+.connection-lost {
+  max-width: 28rem;
+  margin: 25vh auto;
+  padding: 1rem;
+  text-align: center;
+}
+.connection-lost p {
+  line-height: 1.5;
+  margin: 1rem 0;
+}
+.goodbye {
+  text-align: center;
+  padding: clamp(7rem, 26vh, 18rem) 1rem 2rem;
+  color: var(--accent);
+}
+.goodbye h1 {
+  margin-bottom: 1rem;
+}
+.goodbye p {
+  margin: 0.5rem 0;
+  color: var(--muted);
+}
+.halo {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 3.7rem;
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+  background: #daeee1;
+  box-shadow:
+    0 0 0 17px #e6f2ea,
+    0 0 0 34px #eff5ef;
+}
+.spinner {
+  display: inline-block;
+  width: 1.35em;
+  height: 1.35em;
+  border: 2px solid var(--mint);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: turn 1s linear infinite;
+  }
+  .halo {
+    animation: arrive 0.3s ease-out;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@media (max-width: 440px) {
+  .mast .brand {
+    font-size: 1.05rem;
+    gap: 0.25rem;
+  }
+  .mast .rail {
+    gap: 0.5rem;
+    font-size: 0.8rem;
+  }
 }
 .review-detail.form-stack {
   gap: 12px;

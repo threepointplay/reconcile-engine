@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / ".tools"
 BUILD = TOOLS / "standalone"
-VERSION = "4.2.0-rc.1"
+VERSION = "4.2.0-rc.2"
 NAME = f"Clerklet-{VERSION}-windows-x64"
 PG = TOOLS / "postgresql-17.12-4.zip"
 JDK = TOOLS / "jdk21/jdk21.0.13_1"

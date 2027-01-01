@@ -323,7 +323,20 @@ export class FinanceExceptions {
       .join(', ');
   }
 
-  async requestAdvice() {
+  readonly mode = signal<string>('');
+
+  async inspectAdvice(open: boolean) {
+    if (!open) return;
+    this.mode.set('');
+    this.advice.set(null);
+    try {
+      this.mode.set((await this.api.mode(this.id)).mode);
+    } catch {
+      this.mode.set('unavailable');
+    }
+  }
+
+  async requestAdvice(mode: string) {
     const item = this.active();
     if (
       !item?.sourceExceptionId ||
@@ -337,7 +350,7 @@ export class FinanceExceptions {
     this.advice.set(null);
     this.error.set('');
     try {
-      const result = await this.api.advice(this.id, item.sourceExceptionId);
+      const result = await this.api.advice(this.id, item.sourceExceptionId, mode);
       if (this.active() === item && result.ranked.every((id) => item.proposals.some((p) => p.id === id)))
         this.advice.set(result);
     } catch (error) {

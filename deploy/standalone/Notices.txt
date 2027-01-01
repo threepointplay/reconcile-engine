@@ -1,4 +1,4 @@
-Clerklet 4.2.0-rc.1  |  Local evaluation only
+Clerklet 4.2.0-rc.2  |  Local evaluation only
 
 This unsigned build is for local review. Redistribution is pending source
 and notice review. No license to publish Clerklet source is granted here.
@@ -14,8 +14,7 @@ module notices. The backend JAR retains its component archives and notices.
 - CPython 3.12.16 from Astral python-build-standalone, PSF and included terms.
   DuckDB, Jinja2, MarkupSafe and Waitress retain their license notices.
 - Angular and bundled JavaScript licenses appear in Angular.txt.
-- Java dependencies are listed in Java.txt. Some components, including
-  Hibernate, carry separate source and license obligations.
+- Java dependencies are listed in Java.txt. Check each component’s terms.
 - Microsoft Visual C++ runtime files remain subject to Microsoft terms.
 
 Components retain their respective copyrights and licenses. Nothing in

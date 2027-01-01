@@ -45,6 +45,7 @@ class Desktop {
     private final ConcurrentHashMap<String, CompletableFuture<JsonNode>> pending =
             new ConcurrentHashMap<>();
     private boolean paused;
+    private String handoff;
     private int writers;
 
     Desktop(
@@ -52,6 +53,7 @@ class Desktop {
             @Value("${clerklet.session}") String session,
             @Value("${clerklet.bridge}") String bridge,
             @Value("${clerklet.staged:false}") boolean staged,
+            @Value("${clerklet.handoff:}") String handoff,
             ObjectMapper mapper,
             JdbcTemplate jdbc,
             ConfigurableApplicationContext context) {
@@ -60,6 +62,7 @@ class Desktop {
         this.mapper = mapper;
         this.jdbc = jdbc;
         this.paused = staged;
+        this.handoff = handoff;
         this.instance = instance;
         // Only the supervisor holds the write end. EOF initiates Spring's graceful drain.
         Thread.ofPlatform()
@@ -123,6 +126,12 @@ class Desktop {
 
     record Request(String id, String action, Object data) {}
 
+    @GetMapping("/api/desktop/state")
+    @ResponseBody
+    String state() {
+        return instance;
+    }
+
     @PostMapping("/api/desktop/preferences")
     @ResponseBody
     JsonNode preferences(
@@ -178,6 +187,20 @@ class Desktop {
                         });
     }
 
+    // A restored database gets its own port. Permit just the initiating tab's
+    // one-time top-level navigation from the previous loopback origin.
+    private synchronized boolean restoredDocument(HttpServletRequest request) {
+        if (handoff.isEmpty()
+                || !"GET".equals(request.getMethod())
+                || !"/".equals(request.getRequestURI())
+                || !"same-site".equals(request.getHeader("Sec-Fetch-Site"))
+                || !"navigate".equals(request.getHeader("Sec-Fetch-Mode"))
+                || !"document".equals(request.getHeader("Sec-Fetch-Dest"))
+                || !("handoff=" + handoff).equals(request.getQueryString())) return false;
+        handoff = "";
+        return true;
+    }
+
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     OncePerRequestFilter desktopBoundary() {
@@ -193,7 +216,10 @@ class Desktop {
                         "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
                 if (!host.equals(request.getHeader("Host"))
                         || ((origin != null || !read) && !("http://" + host).equals(origin))
-                        || (site != null && !site.equals("same-origin") && !site.equals("none"))) {
+                        || (site != null
+                                && !site.equals("same-origin")
+                                && !site.equals("none")
+                                && !restoredDocument(request))) {
                     response.setStatus(403);
                     return;
                 }

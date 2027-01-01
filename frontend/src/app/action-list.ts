@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, input, viewChild } from '@angular/core';
+import { Component, ElementRef, input, viewChild } from '@angular/core';
 
 let sequence = 0;
 
@@ -17,6 +17,7 @@ let sequence = 0;
     </button>
     <div
       #choices
+      tabindex="-1"
       [id]="id"
       popover="auto"
       class="actions-pop"

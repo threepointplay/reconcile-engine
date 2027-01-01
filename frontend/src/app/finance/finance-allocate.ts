@@ -36,6 +36,10 @@ export function decimalToMinor(value: string): string | null {
 }
 
 @Component({
+  host: {
+    '(window:beforeunload)': 'warnDraft($event)',
+    '(input)': 'edited = true',
+  },
   imports: [FormsModule, PaymentReview, RouterLink, LabelPipe, MinorPipe, Pagination, FinanceChanges],
   template: `
     <section class="panel" aria-labelledby="allocation-heading">
@@ -45,6 +49,9 @@ export function decimalToMinor(value: string): string | null {
         </h2>
       </div>
       <div class="inset form-stack">
+        @if (hasDraft()) {
+          <p class="hint">Unsaved allocation draft. Preview and confirm it before closing this tab.</p>
+        }
         @if (restored()) {
           <p class="notice" role="status">
             We kept your draft. Preview the balances again before saving.
@@ -383,6 +390,20 @@ export class FinanceAllocate implements OnDestroy {
       const selected = this.route.snapshot.queryParamMap.get(kind);
       if (selected) void this.prefill(kind, selected);
     }
+  }
+
+  edited = false;
+
+  hasDraft() {
+    return (
+      !this.saved() &&
+      (this.restored() || this.edited) &&
+      (!!this.reason.trim() || this.lines().some((line) => line.amount.trim().length > 0))
+    );
+  }
+
+  warnDraft(event: BeforeUnloadEvent) {
+    if (this.hasDraft()) event.preventDefault();
   }
 
   ngOnDestroy() {

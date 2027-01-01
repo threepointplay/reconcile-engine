@@ -42,9 +42,32 @@ function Wait-ForDirectory($process, $number) {
     throw 'Candidate did not become ready.'
 }
 
+function Set-DisposableSession {
+    # Simulate the fragment handed to the default browser in this disposable profile only.
+    Add-Type -AssemblyName System.Security
+    $selection = Get-Content -Raw "$profileRoot\Current.json" | ConvertFrom-Json
+    $port = $selection.Port
+    $env:WORKSPACE_BASE_URL = "http://127.0.0.1:$port"
+    $instance = Invoke-RestMethod "$env:WORKSPACE_BASE_URL/api/desktop/state"
+    $data = [System.Security.Cryptography.ProtectedData]::Unprotect(
+        [IO.File]::ReadAllBytes("$profileRoot\Access.bin"), $null, 'CurrentUser')
+    $appKey = ([Text.Encoding]::UTF8.GetString($data) | ConvertFrom-Json).App
+    $hmac = New-Object System.Security.Cryptography.HMACSHA256
+    try {
+        $hmac.Key = [byte[]] ([regex]::Matches($appKey, '..') | ForEach-Object { [Convert]::ToByte($_.Value, 16) })
+        $bytes = $hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("desktop/$instance/$port"))
+        $env:CLERKLET_TEST_SESSION = [BitConverter]::ToString($bytes).Replace('-', '')
+    } finally { $hmac.Dispose() }
+}
+
 function Close-Candidate($process) {
+    Set-DisposableSession
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(75000)) { throw 'Shutdown failed' }
+    $reply = Invoke-RestMethod "$env:WORKSPACE_BASE_URL/api/desktop/quit" -Method Post -Headers @{
+        Origin = $env:WORKSPACE_BASE_URL
+        'X-Clerklet-Session' = $env:CLERKLET_TEST_SESSION
+    }
+    if (!$reply.closing -or !$process.WaitForExit(75000)) { throw 'Shutdown failed' }
     Write-Output "Shutdown took $($timer.ElapsedMilliseconds) ms"
 }
 
@@ -69,6 +92,8 @@ try {
     if ($listeners.Count -ne 3 -or ($listeners | Where-Object LocalAddress -ne '127.0.0.1')) { throw 'Unexpected listeners' }
     $total = ($children | Measure-Object WorkingSet64 -Sum).Sum
     Write-Output "Combined working sets $total bytes"
+    Write-Output "Combined private $(($children | Measure-Object PrivateMemorySize64 -Sum).Sum) bytes"
+    Set-DisposableSession
     node.exe "$repo\deploy\standalone\browser.cjs" "$test\before.jsonl"
     if ($LASTEXITCODE) { throw 'Browser smoke failed' }
     Close-Candidate $app
@@ -94,6 +119,7 @@ try {
     }
 } finally {
     if ($app -and !$app.HasExited) { Close-Candidate $app }
+    $env:CLERKLET_TEST_SESSION = $null
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
     $left = Get-Process -Name Clerklet,postgres,python,java -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -like "$bundle\*" }

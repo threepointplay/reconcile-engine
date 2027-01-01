@@ -1,5 +1,15 @@
-import { HttpClient } from '@angular/common/http';
+import { firstValueFrom, Subject } from 'rxjs';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
+
+type Terminal = 'quit' | 'replaced' | 'disconnected';
+export type Mode = 'off' | 'mock' | 'live';
+export interface Preferences {
+  mode: Mode;
+  endpoint: string;
+  model: string;
+  hasKey: boolean;
+}
 
 interface Sharing {
   enabled: boolean;
@@ -16,12 +26,91 @@ export class Desktop {
   readonly saving = signal(false);
   private checkedDay = '';
 
-  setup() {
-    this.notice.set('');
-    this.http.post('/api/desktop/settings', {}).subscribe({
-      next: () => this.notice.set('Check the Clerklet window to set up Ask Clerklet.'),
-      error: () => this.notice.set('Open Settings in the Clerklet window to set up Ask Clerklet.'),
+  readonly setupRequested = new Subject<void>();
+  readonly mode = signal<Mode | null>(null);
+  readonly terminal = signal<Terminal | null>(null);
+  readonly disconnected = signal(false);
+  readonly restored = signal(false);
+  private session = '';
+  private instance = '';
+  private channel?: BroadcastChannel;
+
+  constructor() {
+    if (!this.available) return;
+    const link = /^#clerklet=([A-F0-9]{64})(&restored)?$/.exec(location.hash);
+    if (link) {
+      this.session = link[1];
+      this.restored.set(!!link[2]);
+      history.replaceState(history.state, '', location.pathname);
+    }
+    try {
+      if (this.session) sessionStorage.setItem('clerklet-session', this.session);
+      else this.session = sessionStorage.getItem('clerklet-session') ?? '';
+    } catch {
+      /* The current launch still works without tab storage. */
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      this.channel = new BroadcastChannel('clerklet');
+      this.channel.onmessage = ({ data }) => {
+        if (data.instance !== this.instance) return;
+        if (data.end === 'quit' || data.end === 'replaced') this.terminal.set(data.end);
+        if (data.settings) this.mode.set(data.settings);
+      };
+    }
+    this.checkInstance();
+    window.addEventListener('focus', () => this.checkInstance());
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) this.checkInstance();
     });
+  }
+
+  checkInstance() {
+    if (this.terminal()) return;
+    this.http.get('/api/desktop/state', { responseType: 'text' }).subscribe({
+      next: (id) => {
+        if (this.instance && this.instance !== id) this.terminal.set('disconnected');
+        this.disconnected.set(false);
+        this.instance = id;
+      },
+      error: () => {
+        // Never infer a successful quit from a failed request.
+        if (this.instance && !this.terminal()) this.disconnected.set(true);
+      },
+    });
+  }
+
+  finish(end: 'quit' | 'replaced') {
+    this.channel?.postMessage({ instance: this.instance, end });
+    this.terminal.set(end);
+  }
+
+  updated(settings: Mode) {
+    this.mode.set(settings);
+    this.channel?.postMessage({ instance: this.instance, settings });
+  }
+
+  async command<T>(
+    action: 'settings' | 'preferences' | 'select' | 'restore' | 'backup' | 'quit',
+    body: object = {},
+  ) {
+    const reopen =
+      'Open Clerklet from the notification area or double-click Clerklet.exe to use these controls.';
+    if (!this.session) throw new Error(reopen);
+    try {
+      const result = await firstValueFrom(
+        this.http.post<T & { error?: string }>('/api/desktop/' + action, body, {
+          headers: { 'X-Clerklet-Session': this.session },
+        }),
+      );
+      if (result.error) throw new Error(result.error);
+      return result;
+    } catch (error) {
+      if (!(error instanceof HttpErrorResponse)) throw error;
+      if (error.status === 409)
+        throw new Error('Clerklet is still working. Try again when it finishes.', { cause: error });
+      if (!error.status) this.terminal.set('disconnected');
+      throw new Error(reopen, { cause: error });
+    }
   }
 
   load() {

@@ -122,6 +122,13 @@ internal sealed partial class Services
         if (exists == "t")
         {
             var version = await VersionAsync(active.Name);
+            // Setup can stop after Flyway creates its history table but before V1 commits.
+            if (version == 0)
+            {
+                if (await Sql("SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname='public' AND tablename <> 'flyway_schema_history')", active.Name) == "f")
+                    return;
+                throw new InvalidDataException("Missing migration history");
+            }
             if (version > Schema) throw new InvalidDataException("A newer Clerklet is required");
             if (version < Schema)
                 await BackupAsync(Path.Combine(files.Backups, $"Before upgrade {DateTime.Now:yyyyMMdd-HHmmss}.clerklet"), version);
@@ -134,7 +141,7 @@ internal sealed partial class Services
         PgAsync("createdb", ["-w", "-O", "clerklet", "-T", "template0", name], admin: true);
 
     private async Task<int> VersionAsync(string name) =>
-        int.Parse(await Sql("SELECT max(version::int) FROM flyway_schema_history WHERE success", name));
+        int.Parse(await Sql("SELECT coalesce(max(version::int), 0) FROM flyway_schema_history WHERE success", name));
 
     public async Task BackupAsync(string destination, int version = Schema)
     {
@@ -226,6 +233,7 @@ internal sealed partial class Services
 
         // Keep the paused server until the browser receives the new origin.
         // The candidate cannot accept writes before selection is committed.
+        handoff = Guid.NewGuid().ToString("N");
         var next = await LaunchBackendAsync(candidate, processorPort, CancellationToken.None);
         try
         {

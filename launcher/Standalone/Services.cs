@@ -33,6 +33,8 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
     private string Session(int port) => Convert.ToHexString(HMACSHA256.HashData(
         Convert.FromHexString(keys.App), Encoding.UTF8.GetBytes($"desktop/{instance}/{port}")));
     public string BrowserLink => Address + "#clerklet=" + Session(active.Port);
+    private string handoff = "";
+    public string RestoredLink => Address + "?handoff=" + handoff + "#clerklet=" + Session(active.Port);
 
     private void Receive(string line)
     {
@@ -176,6 +178,7 @@ internal sealed partial class Services(LocalFiles files) : IDisposable
                 ["CLERKLET_BRIDGE"] = bridge,
                 ["CLERKLET_SESSION"] = Session(target.Port),
                 ["CLERKLET_STAGED"] = (target != active).ToString(),
+                ["CLERKLET_HANDOFF"] = handoff,
         };
         var config = Path.Combine(files.Runtime, "sharing.txt");
         if (File.Exists(config))

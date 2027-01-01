@@ -304,9 +304,9 @@ internal sealed class Home : Form
                 if (selected == null || selected.Id != data.GetProperty("selection").GetString())
                     throw new InvalidDataException();
                 var choice = selected;
-                selected = null;
                 await services.RestoreAsync(choice.File, choice.Manifest);
-                return new { link = services.BrowserLink };
+                selected = null;
+                return new { link = services.RestoredLink };
             case "quit":
                 if (!await services.PauseAsync()) throw new Services.BusyException();
                 closing = true;

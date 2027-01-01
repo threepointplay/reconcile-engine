@@ -526,9 +526,21 @@ export class FinanceApi {
     );
   }
 
-  advice(id: string, exception: string) {
+  mode(id: string) {
     return firstValueFrom(
-      this.http.post<AdvisoryRank>(`${this.url(id)}/exceptions/${exception}/advice`, {}),
+      this.http.get<{ mode: 'mock' | 'live' | 'off' | 'unavailable' }>(this.url(id) + '/advice-mode'),
+    );
+  }
+
+  advice(id: string, exception: string, mode: string) {
+    return firstValueFrom(
+      this.http.post<AdvisoryRank>(
+        `${this.url(id)}/exceptions/${exception}/advice`,
+        {},
+        {
+          headers: { 'X-Clerklet-Advice-Mode': mode },
+        },
+      ),
     );
   }
 

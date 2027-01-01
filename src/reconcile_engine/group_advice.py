@@ -213,9 +213,16 @@ def recommend(candidates: tuple[Candidate, ...], mode: str, provider: ReviewProv
         )
 
 
-def advise(document: object) -> dict[str, object]:
-    candidates = candidate_request(document)
+def advice_mode() -> str:
     mode = os.environ.get("RECONCILE_V4_AI_MODE", "off").strip().lower()
+    return mode if mode in ("mock", "live") else "off"
+
+
+def advise(document: object, expected_mode: str | None = None) -> dict[str, object]:
+    candidates = candidate_request(document)
+    mode = advice_mode()
+    if expected_mode and mode != expected_mode:
+        return Advice("off", "unavailable", "settings_changed").document()
     if mode == "mock":
         return recommend(candidates, mode, MockProvider()).document()
     if mode == "live":

@@ -1,0 +1,99 @@
+.menu-label,
+h3,
+.footer,
+.permission {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+dialog.panel {
+  width: 31rem;
+  padding: clamp(1.15rem, 4vw, 1.8rem);
+  line-height: 1.48;
+}
+h2 {
+  font-size: 1.45rem;
+  color: var(--accent);
+  letter-spacing: -0.04em;
+}
+h3 {
+  font-size: 1.08rem;
+}
+h3 small {
+  margin-left: auto;
+  color: var(--accent);
+}
+p {
+  margin: 0.65rem 0 1rem;
+  font-size: 0.94rem;
+}
+.sub {
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+section {
+  border-top: 1px solid var(--line);
+  padding: 1.1rem 0;
+}
+section p {
+  margin: 0.3rem 0 0.8rem;
+}
+.footer {
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.data {
+  border: 0;
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--accent);
+  text-align: left;
+  padding: 0.7rem 0.9rem;
+  font-weight: 650;
+  margin-top: 0.45rem;
+}
+.data:hover {
+  background: var(--mint);
+}
+.data small,
+.file small {
+  display: block;
+  margin-top: 0.2rem;
+}
+.important {
+  padding: 1rem;
+  background: #fbf3e5;
+  color: #633e1d;
+  border-radius: 9px;
+}
+.file {
+  overflow-wrap: anywhere;
+}
+.permission {
+  align-items: flex-start;
+  font-size: 0.9rem;
+}
+.permission input {
+  flex: none;
+  margin: 0.25rem 0 0;
+}
+.waiting {
+  padding: 2rem 0;
+  text-align: center;
+}
+.waiting h2 {
+  font-size: 1.12rem;
+  margin-top: 0.8rem;
+}
+dialog .notice {
+  margin: 1rem 0 0;
+}
+.form-stack {
+  gap: 0.8rem;
+}
+.form-stack .dialog-actions {
+  margin-top: 0.35rem;
+}

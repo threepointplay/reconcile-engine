@@ -81,6 +81,19 @@ try
         await app.RestoreAsync(backup);
         await app.FinishSwitchAsync();
         browser.DefaultRequestHeaders.Clear();
+        async Task<HttpStatusCode> Navigate(string link)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, link);
+            request.Headers.Add("Sec-Fetch-Site", "same-site");
+            request.Headers.Add("Sec-Fetch-Mode", "navigate");
+            request.Headers.Add("Sec-Fetch-Dest", "document");
+            using var result = await browser.SendAsync(request);
+            return result.StatusCode;
+        }
+        Check(await Navigate(app.Address) == HttpStatusCode.Forbidden
+            && await Navigate(app.RestoredLink) == HttpStatusCode.OK
+            && await Navigate(app.RestoredLink) == HttpStatusCode.Forbidden,
+            "Restore allows only the single-use document handoff");
         Check(address != app.Address && Enumerable.SequenceEqual(before, await browser.GetByteArrayAsync(app.Address + export)),
             "Restored complete JSONL byte for byte on a new origin");
         using var directory = JsonDocument.Parse(await browser.GetStringAsync(app.Address + workspaces));

@@ -1,0 +1,261 @@
+<app-action-list label="Menu">
+  <span trigger class="menu-label"
+    ><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+      <path stroke="currentColor" stroke-width="1.5" d="M1 3h14M1 8h14M1 13h14" /></svg
+    >Menu</span
+  >
+  @for (item of actions; track item.label) {
+    @if (item.divider) {
+      <hr />
+    }
+    <button type="button" [class.quit]="item.label === 'Quit Clerklet'" (click)="open(item.label)">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          fill="none"
+          [attr.d]="item.icon"
+        />
+      </svg>
+      {{ item.label }}
+    </button>
+  }
+</app-action-list>
+<dialog
+  #dialog
+  class="panel"
+  [attr.aria-label]="screen()"
+  (cancel)="progress() && $event.preventDefault()"
+  (close)="key = ''; authorized = false"
+>
+  @if (progress()) {
+    <div class="waiting" role="status">
+      <span class="spinner"></span>
+      <h2>{{ progress() }}</h2>
+      @if (screen() === 'Quit Clerklet') {
+        <p>Closing Clerklet safely.</p>
+      }
+    </div>
+  } @else {
+    @switch (screen()) {
+      @case ('Settings') {
+        <h2>Make Clerklet yours</h2>
+        <p class="sub">A few little things you can change.</p>
+        @if (preferences(); as info) {
+          <section>
+            <h3>
+              <span class="spark" aria-hidden="true">✧</span>Ask Clerklet
+              <small>{{
+                info.mode === 'off' ? 'Off' : info.mode === 'mock' ? 'Offline demo' : 'On request'
+              }}</small>
+            </h3>
+            <p>A second pair of eyes for those tricky matches.</p>
+            <button class="button compact" (click)="open('Ask Clerklet')">
+              {{ info.mode === 'off' ? 'Set up Ask Clerklet' : 'Change Ask Clerklet settings' }}
+            </button>
+          </section>
+        }
+        @if (desktop.configured) {
+          <section>
+            <h3>Help Clerklet grow</h3>
+            <p>
+              PostHog receives a random installation ID, version, UTC day and delivery details to count
+              active installations. Financial records stay out of this signal.
+            </p>
+            <p class="hint">
+              PostHog sees your IP during delivery. We request no location or profiles and set a one-year
+              event retention period. Deletion and backups may take longer. Turning sharing off removes
+              your local ID. Earlier events remain until expiry.
+            </p>
+            @if (desktop.sharing(); as state) {
+              <button
+                class="button"
+                role="switch"
+                [attr.aria-checked]="state.enabled"
+                [disabled]="desktop.saving()"
+                (click)="desktop.choose(!state.enabled)"
+              >
+                Usage sharing {{ state.enabled ? 'on' : 'off' }}
+              </button>
+            }
+            <p role="status">{{ desktop.notice() }}</p>
+          </section>
+        }
+        <section>
+          <h3>Your data</h3>
+          <p>Your work is stored privately on this computer.</p>
+          <button class="data" (click)="open('Back up your work')">
+            Back up your work<small>Save all your workspaces and reconciliation history.</small>
+          </button>
+          <button class="data" (click)="open('Restore from a backup')">
+            Restore from a backup<small>Return Clerklet to a previously saved state.</small>
+          </button>
+        </section>
+        <div class="footer">
+          <span>Private by default. Always your choice.</span
+          ><button class="button compact" (click)="dialog.close()">Close</button>
+        </div>
+      }
+      @case ('Ask Clerklet') {
+        <h2><span class="spark" aria-hidden="true">✧</span>Ask Clerklet</h2>
+        <p class="sub">Suggestions are optional. You decide what to apply.</p>
+        @if (preferences(); as info) {
+          <form class="form-stack" (ngSubmit)="save()" autocomplete="off">
+            <label class="field"
+              >How would you like to ask?
+              <select name="mode" [(ngModel)]="mode" (ngModelChange)="authorized = false; key = ''">
+                <option value="off">Off</option>
+                <option value="mock">Offline demo</option>
+                <option value="live">Use an AI provider when I ask</option>
+              </select>
+            </label>
+            @if (mode === 'mock') {
+              <p>Try a simulated suggestion. No information leaves this computer.</p>
+            }
+            @if (mode === 'live') {
+              <label class="field"
+                >Provider<select
+                  name="provider"
+                  [(ngModel)]="provider"
+                  (ngModelChange)="
+                    key = '';
+                    authorized = false;
+                    model = provider === 'groq' ? 'openai/gpt-oss-120b' : '';
+                    endpoint = ''
+                  "
+                >
+                  <option value="groq">Groq</option>
+                  <option value="custom">Other compatible provider</option>
+                </select></label
+              >
+              @if (provider === 'custom') {
+                <label class="field"
+                  >Chat Completions address<input
+                    name="endpoint"
+                    required
+                    maxlength="1024"
+                    [(ngModel)]="endpoint"
+                    (ngModelChange)="authorized = false"
+                    placeholder="https://…"
+                /></label>
+              }
+              <label class="field"
+                >Model<input name="model" required maxlength="200" [(ngModel)]="model"
+              /></label>
+              <label class="field"
+                >API key<input
+                  name="key"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="2048"
+                  [required]="provider === 'groq'"
+                  [(ngModel)]="key"
+                  [placeholder]="
+                    info.hasKey ? 'Enter the key again to save' : 'Required for remote providers'
+                  "
+              /></label>
+              <small>Windows protects your saved key. Saving doesn’t contact the provider.</small>
+              <label class="permission"
+                ><input type="checkbox" name="permission" required [(ngModel)]="authorized" />
+                <span
+                  >When I ask, send this provider match labels, evidence types, line counts and date
+                  gaps. No names, record numbers or amounts.</span
+                ></label
+              >
+              <small
+                >Earlier runs (V3) have separate consent for descriptions, customer names and purchase
+                orders, including retries.</small
+              >
+            } @else if (info.hasKey) {
+              <p>Saving removes your current provider settings and key from Clerklet.</p>
+            }
+            <div class="dialog-actions">
+              <button type="button" class="button" (click)="dialog.close()">Cancel</button
+              ><button class="button primary" [disabled]="mode === 'live' && !authorized">
+                Save settings
+              </button>
+            </div>
+          </form>
+        } @else {
+          <button class="button" (click)="dialog.close()">Close</button>
+        }
+      }
+      @case ('Back up your work') {
+        <h2>Back up your work</h2>
+        <p>Save a copy of all workspaces, including archived work and reconciliation history.</p>
+        <p class="important">Backups are unencrypted. Keep yours somewhere private.</p>
+        <div class="dialog-actions">
+          <button class="button" (click)="dialog.close()">{{ message() ? 'Done' : 'Cancel' }}</button>
+          @if (!message()) {
+            <button class="button primary" (click)="backup()">Choose where to save</button>
+          }
+        </div>
+      }
+      @case ('Restore from a backup') {
+        @if (selected(); as choice) {
+          <h2>Restore your work?</h2>
+          <p class="file">
+            <strong>{{ choice.file }}</strong>
+            @if (choice.created) {
+              <small>Created {{ choice.created | date: 'medium' }}</small>
+            }
+          </p>
+          <p class="important">
+            Restoring this backup replaces
+            <strong>all your current workspaces and reconciliation history</strong>, including archived
+            work.
+          </p>
+          <p>
+            Later changes will no longer appear in Clerklet. Finish any drafts in every tab and back up
+            your current work first.
+          </p>
+          <button class="button compact" (click)="backup()">Back up current work</button>
+          <div class="dialog-actions">
+            <button class="button" (click)="dialog.close()">Cancel</button
+            ><button class="button primary" (click)="restore(choice.selection)">Restore backup</button>
+          </div>
+        } @else {
+          <h2>Restore from a backup</h2>
+          <p>
+            Only open backups you trust. You’ll review the file before replacing all your workspaces.
+          </p>
+          <div class="dialog-actions">
+            <button class="button" (click)="dialog.close()">Cancel</button
+            ><button class="button primary" (click)="pick()">Choose a backup</button>
+          </div>
+        }
+      }
+      @case ('Quit Clerklet') {
+        <h2>Done for now?</h2>
+        <p>Your saved work will be here when you return.</p>
+        <p>
+          This will close Clerklet on this computer for all tabs. Unconfirmed drafts and previews won’t
+          be saved.
+        </p>
+        <div class="dialog-actions">
+          <button class="button" (click)="dialog.close()">Keep working</button
+          ><button class="button primary" (click)="quit()">Quit Clerklet</button>
+        </div>
+      }
+      @case ('About Clerklet') {
+        <img src="clerklet.svg" alt="" width="44" height="44" />
+        <h2>Clerklet</h2>
+        <p>4.2.0-rc.2 · Windows preview</p>
+        <p>
+          Private invoice and payment reconciliation. For logs and recovery tools, choose Troubleshooting
+          from the Clerklet icon near the clock.
+        </p>
+        <p>See Notices.txt in your Clerklet folder for third-party credits.</p>
+        <div class="dialog-actions"><button class="button" (click)="dialog.close()">Close</button></div>
+      }
+    }
+    @if (error()) {
+      <p role="alert" class="notice danger">{{ error() }}</p>
+    }
+    @if (message()) {
+      <p role="status" class="notice">{{ message() }}</p>
+    }
+  }
+</dialog>

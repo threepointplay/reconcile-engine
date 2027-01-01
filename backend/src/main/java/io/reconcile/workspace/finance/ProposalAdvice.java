@@ -46,7 +46,21 @@ class ProposalAdvice {
         this.client = builder.baseUrl(processor).requestFactory(transport).build();
     }
 
-    Advice suggest(UUID workspace, UUID exception) {
+    record Mode(String mode) {}
+
+    Mode mode() {
+        try {
+            Mode result = client.get().uri("/internal/v4/advice-mode").retrieve().body(Mode.class);
+            if (result != null
+                    && result.mode() != null
+                    && Set.of("off", "mock", "live").contains(result.mode())) return result;
+        } catch (RestClientException unavailable) {
+            // The review itself is still usable without advice.
+        }
+        return new Mode("unavailable");
+    }
+
+    Advice suggest(UUID workspace, UUID exception, String expectedMode) {
         var item = matching.getException(workspace, exception);
         if (!item.reviewState().equals("OPEN")) return empty("abstained", "review_closed");
         // A saved group can contain payments that have since been left unapplied.
@@ -84,6 +98,7 @@ class ProposalAdvice {
             ProviderAdvice result =
                     client.post()
                             .uri("/internal/v4/advice")
+                            .header("X-Clerklet-Advice-Mode", expectedMode)
                             .contentType(MediaType.APPLICATION_JSON)
                             .body(Map.of("candidates", candidates))
                             .exchange(

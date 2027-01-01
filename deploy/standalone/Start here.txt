@@ -1,4 +1,4 @@
-Clerklet 4.2.0-rc.1  |  Unsigned Windows evaluation build
+Clerklet 4.2.0-rc.2  |  Unsigned Windows evaluation build
 
 Getting started
 
@@ -8,10 +8,17 @@ and wait for your browser. Windows may flag an unknown publisher. Verify
 the source and checksum. If blocked, stop and ask for help. Keep Windows
 protections on.
 
-The first visit takes longer. Keep the small Clerklet window open. Reopen
-a closed tab with Open Clerklet or double-click Clerklet.exe again. Wait for
-changes to finish before choosing Quit Clerklet. Closing the small window
-also quits. Unsaved form entries are lost when you leave.
+The first visit takes longer. The window hides when Clerklet opens. Closing
+the browser leaves Clerklet running near the clock. Double-click Clerklet.exe
+again to reopen it. Use Menu then Quit Clerklet to free resources. You can
+also quit from the Clerklet icon near the clock. Closing Troubleshooting
+hides it. If setup is interrupted, reopen Clerklet and let it finish.
+
+Confirmed changes stay on this computer. Drafts and previews can be lost
+when you close a tab or quit. After an interruption check History, imports
+and balances before repeating an action. To rename or archive a workspace,
+choose the three dots beside its name. Archived workspaces keep all their
+records. Select Archived workspaces to bring one back.
 
 Try Open sample workspace with fictional records. Start a separate workspace
 for your CSVs. Check columns and import totals. Choose Match payments.
@@ -23,15 +30,16 @@ Export provides spreadsheet reports. Reports cannot restore your work.
 
 Backups and upgrades
 
-Select Back up your work in the small window. Save the .clerklet file on a
+Open Menu and choose Back up your work. Save the .clerklet file on a
 private drive. Keep a copy away from this PC. It includes all workspaces,
 original files, allocations, earlier runs and history. It is not encrypted.
 Browser preferences, AI settings and usage sharing are separate.
 
-Close all Clerklet tabs before choosing Restore from a backup. Select your
-own trusted file and confirm. A backup can contain executable database
-instructions. Only restore a file whose origin you trust. The restored copy
-becomes your current work. It does not merge later changes. Check totals,
+Finish all work, close other tabs and choose Menu then Restore from a
+backup. Only select your own trusted backup. A backup can contain executable
+database instructions. Check the name and date. Back up current work first,
+then confirm. This replaces ALL workspaces, archived work, earlier runs
+and history. Later changes disappear from active work. Check totals,
 currencies and history. The previous database stays on disk. You may need
 to enter your reviewer name again.
 
@@ -45,7 +53,7 @@ separate Windows profile.
 
 Ask Clerklet
 
-Optional AI is off by default. Choose Settings, then Set up Ask Clerklet.
+Optional AI is off by default. Open Menu, Settings, then Set up Ask Clerklet.
 Choose offline simulation or use AI when you ask. For AI, choose Groq or
 your own compatible provider. Check its address and model, then enter
 your key. The provider may charge you and retain requests. Check its terms
@@ -72,7 +80,8 @@ Trouble opening your work
 
 Check free space, extract all files to a short local path and retry. Close
 other copies first. Give recovery time to finish. If the problem persists,
-quit and preserve the whole data folder. Use Show logs for local diagnostics.
+quit and preserve the whole data folder. Choose Troubleshooting from the
+icon near the clock for logs and backup tools if your browser won’t open.
 Review them for private details before sharing. Recover a trusted backup in
 a separate Windows account if needed. Never delete or reset the original
 data folder to fix a startup problem.

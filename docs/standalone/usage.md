@@ -2,7 +2,7 @@
 
 ## What ships
 
-No token, configuration file, release invitation or outbound analytics in 4.2.0-rc.1. Ordinary startup, health checks, Docker, development and sample-only use never count. Ask Clerklet has its own settings and permissions. No analytics SDK, cookies, fingerprint, recording, page history, crash upload or queue.
+No token, configuration file, release invitation or outbound analytics in 4.2.0-rc.1 or 4.2.0-rc.2. Ordinary startup, health checks, Docker, development and sample-only use never count. Ask Clerklet has its own settings and permissions. No analytics SDK, cookies, fingerprint, recording, page history, crash upload or queue.
 
 An enabled release counts participating installations. The signal comes from a trusted click on Export or a workspace section after the workspace has saved changes. Empty workspaces, the sample and WebDriver sessions are excluded. This misses some real use including offline sessions, single-screen work and earlier V3 runs. The ID is per Windows data folder. Shared profiles, reinstallation and renewed consent affect these metrics. They cannot measure unique people or businesses.
 

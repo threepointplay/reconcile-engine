@@ -55,3 +55,11 @@ RC1 profile on disposable data measured 17.2 s repeat startup, of which 16.2 s w
 Directory commit 7c807c65. The same run_overview view now uses Spring JDBC in RunQueries, avoiding initialization of an ORM for three reads. Maven verify passed 56/56 with PostgreSQL and offline mock. Desktop session capability and gate, staged restore to a new origin, protected settings, startup indication, hide/tray fallback, and bounded Windows end-session handling implemented. Launcher build passed with warnings treated as errors. Native services passed 16/16 on the test runtime, including rejection of unauthorized commands and paused writes, unchanged restored export, protected settings and restart.
 
 Next wire browser UX to these capabilities, then exercise the actual packaged EXE. Native forms, full browser exchange and Windows session messages still need qualification.
+
+## Browser and staged interruption checkpoint
+
+Implemented Menu, Settings with write-only key replacement, native pickers, restore confirmation with prior backup, About and quit. Added the optional mode-only read for Compose and desktop. A stale offline request cannot invoke a live provider. Draft warning covers manual allocations. A foreground connection check distinguishes an interruption from an accepted quit. Active tabs exchange state changes without background heartbeats.
+
+Staged Edge tests passed keyboard/focus, credential save and removal using only a dummy key, workspace lifecycle, disabled and simulated ambiguous advice. Windows Save and Open used different dialog IDs. After fixing test automation, the first restore reproduced a 403 on the new port despite exact export recovery. Added a one-use restored-document allowance restricted to top-level navigation. Repeated with forced termination during initdb, no orphaned processes, successful setup retry, browser backup, later edit, pre-restore backup, restore and matching JSONL. Old tab retired and two-tab quit confirmed with process exit. Python targeted tests passed 19/19. Angular 18/18 passed before a further reconnect test. Lint findings corrected.
+
+Next build RC2, test extracted lifecycle and verify the actual release evidence. Test the V7 upgrade on disposable data and record measured resource use and remaining gates.

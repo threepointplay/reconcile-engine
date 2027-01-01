@@ -19,7 +19,7 @@ from .ai_provider import ChatCompletionsProvider
 from .ai_review import analyze, review_cases, review_table
 from .domain import InputError, IntegrityError, RecordKind, Settings, SourceRow, Table
 from .engine import reconcile
-from .group_advice import advise
+from .group_advice import advice_mode, advise
 from .ingestion import read_csv_bytes
 from .reporting import AI_CSV, REPORT_FILENAMES, write_reports
 
@@ -145,6 +145,8 @@ def application(environ: WSGIEnvironment, start: StartResponse) -> list[bytes]:
     method = environ["REQUEST_METHOD"]
     if path == "/health" and method == "GET":
         return _respond(start, "200 OK", {"status": "UP"})
+    if path == "/internal/v4/advice-mode" and method == "GET":
+        return _respond(start, "200 OK", {"mode": advice_mode()})
     advisory = path == "/internal/v4/advice"
     if path not in {"/internal/v1/reconciliations", "/internal/v4/advice"} or method != "POST":
         return _respond(start, "404 Not Found", {"code": "NOT_FOUND"})
@@ -156,7 +158,11 @@ def application(environ: WSGIEnvironment, start: StartResponse) -> list[bytes]:
 
         body = environ["wsgi.input"].read(length)
         document = json.loads(body)
-        result = advise(document) if advisory else process(document)
+        result = (
+            advise(document, environ.get("HTTP_X_CLERKLET_ADVICE_MODE"))
+            if advisory
+            else process(document)
+        )
         payload = json.dumps(result, default=str, ensure_ascii=True).encode("ascii")
         if len(payload) > MAX_RESULT_BYTES:
             raise InputError("Result size exceeds the workspace limit.")

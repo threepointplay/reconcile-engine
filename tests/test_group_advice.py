@@ -13,6 +13,14 @@ from reconcile_engine.group_advice import (
 )
 
 
+def test_offline_choice_cannot_turn_into_external_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RECONCILE_V4_AI_MODE", "live")
+    document = {"candidates": [Candidate("P1", "EXACT", 1, 2).document()]}
+    result = advise(document, expected_mode="mock")
+    assert result["status"] == "unavailable"
+    assert result["reason"] == "settings_changed"
+
+
 @dataclass
 class Provider:
     result: str | ProviderError
