@@ -63,7 +63,7 @@ test('mapped paired files through manual posting and immediate receipt', async (
   await button(page, 'Match payments').click();
   await expect(page.getByText(/Apply CAD 80.00 from maple to invoice INV-41/)).toBeVisible();
   await shot(page, 'review');
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByLabel('Amount')).toHaveValue('80.00');
   await shot(page, 'manual');
   await button(page, 'Preview balances').click();
@@ -283,7 +283,7 @@ test('return to a draft without restoring confirmation, page and search long bal
   await button(page, 'Import both files').click();
   await page.getByRole('checkbox').uncheck();
   await button(page, 'Match payments').click();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await page.getByLabel('Amount').fill('14.25');
   await button(page, 'Preview balances').click();
   await page.getByLabel('Reviewed by').fill('Lee');
@@ -301,7 +301,7 @@ test('return to a draft without restoring confirmation, page and search long bal
   await button(page, 'Apply filters').click();
   await expect(page.getByRole('link', { name: 'N32' })).toBeVisible();
   await tab(page, 'Review').click();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByText(/We kept your draft/)).toBeVisible();
   await expect(page.getByLabel('Amount')).toHaveValue('14.25');
   await expect(button(page, 'Confirm allocation group')).toHaveCount(0);
@@ -362,7 +362,7 @@ test('Harbour, Maple and Cedar finish review with real residual balances and an 
   await button(page, 'Overpayment').click();
   await expect(page.locator('.payment-heading')).toContainText('CAD invoices are fully paid');
   await shot(page, 'overpayment');
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByText('No outstanding invoices')).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
   await shot(page, 'no-invoices');
@@ -456,7 +456,7 @@ test('Harbour, Maple and Cedar finish review with real residual balances and an 
   await shot(page, 'reopen');
   await button(page, 'Confirm reopening').click();
   await expect(button(page, 'Overpayment')).toBeVisible();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await button(page, 'Leave unapplied').click();
   await page
     .getByRole('combobox', { name: 'Reason', exact: true })

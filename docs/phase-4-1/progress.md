@@ -26,3 +26,7 @@ The final Java run passed all 53 tests and Spotless. Ranking now checks current 
 ## Offline verification
 
 The three new Edge scenarios passed with advisory off. They exercised the full acceptance fixture, a stale Leave form, custom reasons, individual group members and explicit source choice. Angular 13, production build, lint and final Prettier check passed. Verified the native acceptance helper starts an empty isolated instance at 127.0.0.1:21645 and stops it. After a complete test-stack restart, the original Harbour fixture retained five decisions and Review complete. Workspace and original run JSONL, payment reviews and payment CSV matched byte for byte. Next check final-e2e.log on the fresh finalbrowser database in mock mode and document results.
+
+## Integrated verification
+
+8. All 15 Edge scenarios passed on the final mock rerun. An intermediate run had two ambiguous manual link selectors and an off-mode assertion against the mock processor. The rerun targets the links by role and uses the matching test configuration. The three new scenarios also passed with advice disabled. The native test stack shut down cleanly. Ports 19645–19648, 20645–20648 and 21645–21648 are clear. Next finish the acceptance record, check screenshot references and commit documentation.

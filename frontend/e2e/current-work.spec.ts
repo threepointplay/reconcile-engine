@@ -68,7 +68,7 @@ test('empty workspace, manual partial and full, interrupted response, zero-case 
   await button(page, 'Suggested match').click();
   const report = api + '/runs/' + (await current()).latestRunId + '/report';
   const before = await (await request.get(report)).body();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByLabel('Amount')).toHaveValue('80.00');
   await expect(page.getByRole('radio', { name: /INV-41/ })).toBeChecked();
   await expect(page.locator('.manual-focus')).toContainText('PAY-41');
@@ -77,7 +77,7 @@ test('empty workspace, manual partial and full, interrupted response, zero-case 
   await expect(page.getByRole('table', { name: 'Balances at commitment' })).toContainText('CAD 60.00');
   await button(page, 'Suggested match').click();
   await expect(button(page, 'Review match')).toHaveCount(0);
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByLabel('Amount')).toHaveValue('60.00');
   await page.route(
     '**/allocations',
@@ -125,7 +125,7 @@ test('subset confirmation leaves the remaining pair and reversal restores the gr
   );
   await run(page, url);
   await button(page, 'Multiple possible matches').click();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByText('Related invoices and payments')).toBeVisible();
   await expect(select(page, 'Payment')).toHaveValue('');
   await expect(select(page, 'Invoice')).toHaveValue('');
@@ -190,7 +190,7 @@ test('a competing edit invalidates both proposal and manual previews without los
   if (process.env['CLERKLET_SCREENSHOTS'])
     await page.screenshot({ path: process.env['CLERKLET_SCREENSHOTS'] + '/stale.png', fullPage: true });
   await expect(page.getByLabel('Review reason')).toHaveValue('Retain my evidence');
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.getByLabel('Amount')).toHaveValue('75.00');
   await page.getByLabel('Amount').fill('20');
   await button(page, 'Preview balances').click();
@@ -226,7 +226,7 @@ test('overpayment and rejected source remain visible, with positive lookup beyon
   await page.reload();
   await expect(button(page, 'Import conflict')).toBeVisible();
   await button(page, 'Overpayment').click();
-  await page.getByText('Match manually').click();
+  await page.getByRole('link', { name: 'Match manually', exact: true }).click();
   await expect(page.locator('.manual-focus')).toContainText('P10');
   await button(page, 'Search other invoices').click();
   await expect(select(page, 'Payment')).not.toHaveValue('');
