@@ -12,7 +12,7 @@ Import CSVs from your invoicing tool and your bank. Check which payments went to
 
 Reconcile Engine has evolved into **Clerklet**, a proprietary invoice and payment reconciliation application under active commercial development.
 
-This repository is maintained for technical demonstration and portfolio review. Future product development continues privately.
+This repository is maintained for transparency and technical demonstration. Future product development continues privately.
 
 **Copyright © 2027. All rights reserved.**
 
