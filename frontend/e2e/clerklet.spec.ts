@@ -288,8 +288,13 @@ test('return to a draft without restoring confirmation, page and search long bal
   await button(page, 'Preview balances').click();
   await page.getByLabel('Reviewed by').fill('Lee');
   await page.getByLabel('Allocation reason').fill('Checked deposit');
+  await expect(page.getByText(/Unsaved allocation draft/)).toBeVisible();
   await tab(page, 'Balances').click();
-  await button(page, 'Next').click();
+  // The outgoing manual editor has its own invoice picker and Next button.
+  await page
+    .getByRole('region', { name: 'Invoice balances' })
+    .getByRole('button', { name: 'Next' })
+    .click();
   await expect(page.getByRole('link', { name: 'N35' })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.evaluate(() => (document.documentElement.style.zoom = '2'));

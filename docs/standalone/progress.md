@@ -63,3 +63,15 @@ Implemented Menu, Settings with write-only key replacement, native pickers, rest
 Staged Edge tests passed keyboard/focus, credential save and removal using only a dummy key, workspace lifecycle, disabled and simulated ambiguous advice. Windows Save and Open used different dialog IDs. After fixing test automation, the first restore reproduced a 403 on the new port despite exact export recovery. Added a one-use restored-document allowance restricted to top-level navigation. Repeated with forced termination during initdb, no orphaned processes, successful setup retry, browser backup, later edit, pre-restore backup, restore and matching JSONL. Old tab retired and two-tab quit confirmed with process exit. Python targeted tests passed 19/19. Angular 18/18 passed before a further reconnect test. Lint findings corrected.
 
 Next build RC2, test extracted lifecycle and verify the actual release evidence. Test the V7 upgrade on disposable data and record measured resource use and remaining gates.
+
+## Assembly checkpoint
+
+Local implementation commit b66b8405. Final Angular tests passed 19/19 and lint passed. Compose config validated for both manifests. Docker Desktop's engine pipe was unavailable. Packaged in dist/standalone and extracted in .tools/standalone/Extracted RC2 with the wrapper's individual commands. No execution policy changes. ZIP SHA-256 1af4ca91f60bd8c7c1058f432919aa9c110e9b5c6fd3f677a39e391e1c94e6db. RC1 retained.
+
+Current work is the extracted EXE performance and recovery run and focused browser tests. Next check file contents and V7 upgrade, capture final screens and finish verification notes.
+
+## RC2 local acceptance handoff
+
+RC2 is built, extracted and checked. See [the verification record, gallery and acceptance checklist](rc2.md). All 1,632 entries matched and the RC1 checksum remains unchanged. Measured first / repeat / post-crash startup 25.98 / 11.69 / 12.16 s and idle private memory 383.7 MiB. The native harness passed 17/17. The extracted GUI workflow passed with the real native pickers and synthetic data. A WinForms host exercised tray actions. Nine focused Playwright cases passed across the initial run and one selector correction and rerun. The populated RC1 upgrade produced a pre-upgrade backup and unchanged JSONL. The same checks passed after simulated end-session and restart. No test supervisor or local server remains.
+
+The next step is personal acceptance of the changed areas, then separate public qualification. Windows Explorer interaction, real shutdown and power loss, fresh-machine tests, running Compose, live services and distribution rights remain open as detailed in the verification record. Nothing merged, pushed, signed or published.

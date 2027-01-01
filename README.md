@@ -34,7 +34,7 @@ The Windows **Docker launcher** in this checkout builds as `Clerklet.exe`. It st
 <details>
 <summary>Optional Ask Clerklet settings</summary>
 
-In standalone Windows, choose **Settings → Set up Ask Clerklet**. Choose a provider only after reading the disclosure. Windows protects the saved key. **Off** removes it. The remaining instructions describe the Docker launcher.
+In the [standalone Windows evaluation](docs/standalone/rc2.md), choose **Menu → Settings → Set up Ask Clerklet**. Choose a provider only after reading the disclosure. Windows protects the saved key. **Off** removes it. The remaining instructions describe the Docker launcher.
 
 Advisory starts **Disabled**. Open **AI Settings** in the Windows launcher, select **Live** and **Groq**, then enter your API key in the masked field. Select **Test Connection** to send a synthetic structured request to `openai/gpt-oss-120b`. Save to apply the settings. The launcher updates the processor if it is running. For a stopped workspace, the settings apply on the next start.
 
