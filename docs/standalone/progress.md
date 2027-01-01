@@ -11,3 +11,13 @@ Verified feature/standalone-windows at 158ea4cd, including the first directory r
 - PostHog Capture v1 has a batch contract and mandatory metadata. No production configuration supplied. Use a controlled receiver, no invitation in the default package.
 
 Next implement the native profile, lifecycle and backup. Then integrate Ask Clerklet and opt-in usage, assemble and verify an unsigned ZIP and record measurements, licensing and remaining acceptance gates. Cached PostgreSQL 17.9 needs updating. Clean Windows testing, live AI and production analytics are unverified.
+
+## Native lifecycle checkpoint
+
+Built the desktop Spring profile, WinForms window, restricted process job, isolated PostgreSQL bootstrap and dump/restore, and a local packaging prototype. The launcher starts production Python in isolated mode with the existing WSGI contract. Java serves static content and Angular routes. Settings travel through private process pipes. EDB 17.12 archive downloaded from get.enterprisedb.com, SHA-256 pinned in the assembler.
+
+Initial checks found missing DuckDB version metadata, stale DirectoryInfo attributes after creation and an inherited output pipe that blocked pg_ctl completion. Corrected all three. DPAPI needs a normal user profile on this host. Ran the staged integration harness outside the sandbox against disposable data. Fresh startup, empty backup, validation, new database restore, second readiness check and shutdown succeeded. No owner data accessed.
+
+Next check the expanded financial round trip, finish the settings UI and opt-in analytics, then build the release from fresh production outputs. ZIP, full integrated checks, abnormal shutdown, performance, notices and clean-machine testing remain open.
+
+Expanded integration harness passed 8 checks with no failures or skips. A real synthetic sample retained its full JSONL bytes after restore and another restart. A later workspace disappeared only in the restored copy. Corrupt input was rejected, bad Host and Origin were denied, and a workspace history deep link returned Angular.

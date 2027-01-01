@@ -1,0 +1,2 @@
+Local evaluation only. Redistribution review is pending.
+Component license texts are in runtime/notices and runtime/java/legal.

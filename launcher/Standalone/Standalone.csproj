@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>4.2.0-rc.1</Version>
+    <AssemblyName>Clerklet</AssemblyName>
+    <RootNamespace>ReconcileEngine</RootNamespace>
+    <Product>Clerklet</Product>
+    <ApplicationIcon>../ReconcileEngine/ReconcileEngine.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ReconcileEngine/AiSettings.cs" Link="AiSettings.cs" />
+    <Compile Include="../ReconcileEngine/AiSettingsForm.cs" Link="AiSettingsForm.cs" />
+    <Compile Include="../ReconcileEngine/AiConnection.cs" Link="AiConnection.cs" />
+  </ItemGroup>
+</Project>

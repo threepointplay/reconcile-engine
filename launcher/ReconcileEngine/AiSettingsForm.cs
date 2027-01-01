@@ -5,6 +5,7 @@ namespace ReconcileEngine;
 internal sealed class AiSettingsForm : Form
 {
     private readonly AiSettings original;
+    private readonly bool desktop;
     private readonly ComboBox mode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox preset = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox endpoint = new();
@@ -17,10 +18,11 @@ internal sealed class AiSettingsForm : Form
 
     public AiSettings? Settings { get; private set; }
 
-    public AiSettingsForm(AiSettings original)
+    public AiSettingsForm(AiSettings original, bool desktop = false)
     {
         this.original = original;
-        Text = "AI Settings";
+        this.desktop = desktop;
+        Text = desktop ? "Settings · Ask Clerklet" : "AI Settings";
         Font = new Font("Segoe UI", 10F);
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
@@ -28,9 +30,18 @@ internal sealed class AiSettingsForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(590, 330);
+        ClientSize = new Size(590, desktop ? 460 : 330);
+        if (desktop)
+        {
+            test.Visible = false;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            BackColor = Color.FromArgb(247, 250, 244);
+            ForeColor = Color.FromArgb(37, 77, 69);
+        }
 
-        mode.Items.AddRange(["Disabled", "Offline mock", "Live"]);
+        mode.Items.AddRange(desktop
+            ? ["Off", "Try a simulated suggestion offline", "Use AI when I ask"]
+            : ["Disabled", "Offline mock", "Live"]);
         mode.SelectedIndex = original.Mode switch { "mock" => 1, "live" => 2, _ => 0 };
         preset.Items.AddRange(["Groq", "Custom"]);
         var defaultPreset = original.Endpoint.Length == 0 && original.Model.Length == 0 && original.ApiKey.Length == 0;
@@ -43,7 +54,7 @@ internal sealed class AiSettingsForm : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8, Padding = new Padding(16) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddField(layout, 0, "Advisory mode", mode);
+        AddField(layout, 0, desktop ? "Ask Clerklet" : "Advisory mode", mode);
         AddField(layout, 1, "Provider", preset);
         AddField(layout, 2, "Endpoint", endpoint);
         AddField(layout, 3, "Model", model);
@@ -54,7 +65,11 @@ internal sealed class AiSettingsForm : Form
             Text = "Live advisory sends candidate features to the provider. The key is saved in the local .env file.",
             Dock = DockStyle.Fill,
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        if (desktop)
+        {
+            note.Text = "AI can rank possible matches. You always decide. When you ask in Review, Groq or the provider at the address above receives match labels, evidence types, line counts and day gaps.\n\nEarlier runs (V3) can also send descriptions, customer names and purchase orders when you request AI on import. Check your provider’s fees and data retention terms first. Windows protects the saved key. Off removes it.";
+        }
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, desktop ? 170 : 48));
         layout.Controls.Add(note, 0, 5);
         layout.SetColumnSpan(note, 2);
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -72,6 +87,7 @@ internal sealed class AiSettingsForm : Form
         CancelButton = cancel;
 
         mode.SelectedIndexChanged += (_, _) => UpdateFields();
+        if (desktop) endpoint.TextChanged += (_, _) => apiKey.Clear();
         preset.SelectedIndexChanged += (_, _) =>
         {
             endpoint.Text = preset.SelectedIndex == 0 ? AiSettings.GroqEndpoint : "";
@@ -97,7 +113,8 @@ internal sealed class AiSettingsForm : Form
     private void UpdateFields(bool testing = false)
     {
         mode.Enabled = save.Enabled = !testing;
-        preset.Enabled = apiKey.Enabled = test.Enabled = !testing && mode.SelectedIndex != 1;
+        preset.Enabled = apiKey.Enabled = test.Enabled = !testing && mode.SelectedIndex != 1
+            && (!desktop || mode.SelectedIndex == 2);
         endpoint.ReadOnly = model.ReadOnly = preset.SelectedIndex == 0;
         endpoint.Enabled = model.Enabled = preset.Enabled;
     }

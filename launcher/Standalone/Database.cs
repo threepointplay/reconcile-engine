@@ -1,0 +1,203 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace ReconcileEngine;
+
+internal sealed partial class Services
+{
+    private const int Schema = 7;
+    private record Keys(string Admin, string App);
+    private record Active(string Name, int Port);
+    private record Manifest(int Schema, string Digest);
+    private Keys keys = null!;
+    private Active active = null!;
+    private int dbPort;
+
+    private async Task<string> PgAsync(string tool, string[] arguments, string? input = null,
+        bool admin = false, string db = "postgres", int seconds = 90)
+    {
+        var result = new StringBuilder();
+        using var command = Start($@"postgres\bin\{tool}.exe", arguments, new()
+        {
+            ["PGHOST"] = "127.0.0.1",
+            ["PGPORT"] = dbPort.ToString(),
+            ["PGDATABASE"] = db,
+            ["PGUSER"] = admin ? "manager" : "clerklet",
+            ["PGPASSWORD"] = admin ? keys.Admin : keys.App,
+            ["PGCONNECT_TIMEOUT"] = "5",
+            ["PGCLIENTENCODING"] = "UTF8",
+            ["LC_MESSAGES"] = "C",
+        }, line => result.AppendLine(line));
+        if (input != null) await command.StandardInput.WriteLineAsync(input);
+        if (command.StartInfo.RedirectStandardInput) command.StandardInput.Close();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            await command.WaitForExitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!command.HasExited) command.Kill();
+            throw;
+        }
+        if (command.ExitCode != 0)
+        {
+            files.Log($"{tool} exited {command.ExitCode}");
+            throw new IOException(tool);
+        }
+        return result.ToString().Trim();
+    }
+
+    private Task<string> Sql(string query, string db = "postgres", bool admin = false) =>
+        PgAsync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-w"], query, admin, db);
+
+    private async Task OpenDatabaseAsync(CancellationToken cancel)
+    {
+        var saved = files.Read<Active>("Current.json");
+        var stored = files.Read<Keys>("Access.bin", true);
+        dbPort = AvailablePort();
+        if (!Directory.Exists(files.Cluster))
+        {
+            if (saved != null || stored != null) throw new InvalidDataException("Missing database");
+            files.Log("Initializing data");
+            keys = new(Secret(), Secret());
+            var staging = "New-" + Guid.NewGuid().ToString("N");
+            var password = Path.Combine(files.Root, "initial.key");
+            try
+            {
+                await File.WriteAllTextAsync(password, keys.Admin, cancel);
+                await PgAsync("initdb", ["-D", staging, "-U", "manager", "-A", "scram-sha-256",
+                    "--pwfile=initial.key", "--encoding=UTF8", "--locale=C", "--data-checksums"]);
+            }
+            finally { File.Delete(password); }
+            files.Write("Access.bin", keys, true);
+            Directory.Move(Path.Combine(files.Root, staging), files.Cluster);
+        }
+        else keys = stored ?? throw new InvalidDataException("Missing access file");
+
+        cancel.ThrowIfCancellationRequested();
+        if (File.ReadAllText(Path.Combine(files.Cluster, "PG_VERSION")).Trim() != "17")
+            throw new InvalidDataException("Incompatible data");
+        var log = Path.Combine(files.Logs, "database.log");
+        if (File.Exists(log)) File.Move(log, log + ".old", true);
+        await PgAsync("pg_ctl", ["start", "-D", "Database", "-l", @"Logs\database.log", "-w", "-t", "75",
+            "-o", $"-h 127.0.0.1 -p {dbPort} -c log_min_error_statement=panic -c log_error_verbosity=terse -c log_statement=none -c log_parameter_max_length_on_error=0"]);
+        database = Process.GetProcessById(int.Parse(File.ReadLines(Path.Combine(files.Cluster, "postmaster.pid")).First()));
+        if (!job.Owns(database)) throw new IOException("Unowned database");
+        files.Log("Data ready");
+        if (saved == null)
+        {
+            // Never fall back to a fresh workspace if an existing selection was lost.
+            if (await Sql("SELECT 1 FROM pg_database WHERE datname LIKE 'books%'", admin: true) != "")
+                throw new InvalidDataException("Missing selection");
+            if (await Sql("SELECT 1 FROM pg_roles WHERE rolname='clerklet'", admin: true) == "")
+                await Sql($"CREATE ROLE clerklet LOGIN PASSWORD '{keys.App}'", admin: true);
+            saved = new("books", AvailablePort());
+            await CreateAsync(saved.Name);
+            files.Write("Current.json", saved);
+        }
+        if (!Regex.IsMatch(saved.Name, "^books(_[0-9a-f]{32})?$") || saved.Port is < 1024 or > 65535)
+            throw new InvalidDataException();
+        active = saved;
+        try { AvailablePort(active.Port); }
+        catch (SocketException) { throw new AddressInUseException(); }
+
+        var exists = await Sql("SELECT to_regclass('public.flyway_schema_history') IS NOT NULL", active.Name);
+        if (exists == "t")
+        {
+            var version = await VersionAsync(active.Name);
+            if (version > Schema) throw new InvalidDataException("A newer Clerklet is required");
+            if (version < Schema)
+                await BackupAsync(Path.Combine(files.Backups, $"Before upgrade {DateTime.Now:yyyyMMdd-HHmmss}.clerklet"), version);
+        }
+    }
+
+    internal sealed class AddressInUseException : IOException;
+
+    private Task<string> CreateAsync(string name) =>
+        PgAsync("createdb", ["-w", "-O", "clerklet", "-T", "template0", name], admin: true);
+
+    private async Task<int> VersionAsync(string name) =>
+        int.Parse(await Sql("SELECT max(version::int) FROM flyway_schema_history WHERE success", name));
+
+    public async Task BackupAsync(string destination, int version = Schema)
+    {
+        var dump = Guid.NewGuid().ToString("N") + ".dump";
+        var path = Path.Combine(files.Root, dump);
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await PgAsync("pg_dump", ["-Fc", "-w", "-f", dump, active.Name], seconds: 600);
+            await PgAsync("pg_restore", ["--list", dump]);
+            await using (var stream = File.OpenRead(path))
+            using (var archive = ZipFile.Open(temporary, ZipArchiveMode.Create))
+            {
+                var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream));
+                using (var header = archive.CreateEntry("Clerklet.json").Open())
+                    JsonSerializer.Serialize(header, new Manifest(version, hash));
+                stream.Position = 0;
+                using var content = archive.CreateEntry("work.dump", CompressionLevel.NoCompression).Open();
+                await stream.CopyToAsync(content);
+            }
+            File.Move(temporary, destination, true);
+            files.Log("Backup complete");
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(temporary);
+        }
+    }
+
+    public async Task RestoreAsync(string source)
+    {
+        var dump = Guid.NewGuid().ToString("N") + ".dump";
+        var path = Path.Combine(files.Root, dump);
+        var candidate = new Active("books_" + Guid.NewGuid().ToString("N"), AvailablePort());
+        try
+        {
+            using var archive = ZipFile.OpenRead(source);
+            var header = archive.GetEntry("Clerklet.json") ?? throw new InvalidDataException();
+            if (header.Length > 1024) throw new InvalidDataException();
+            using var metadata = header.Open();
+            var manifest = JsonSerializer.Deserialize<Manifest>(metadata);
+            if (manifest == null || manifest.Schema is < 1 or > Schema) throw new InvalidDataException();
+            using var content = (archive.GetEntry("work.dump") ?? throw new InvalidDataException()).Open();
+            await using (var stream = File.Create(path))
+            {
+                await content.CopyToAsync(stream);
+                stream.Position = 0;
+                if (Convert.ToHexString(await SHA256.HashDataAsync(stream)) != manifest.Digest)
+                    throw new InvalidDataException();
+            }
+            await PgAsync("pg_restore", ["--list", dump]);
+            await CreateAsync(candidate.Name);
+            await PgAsync("pg_restore", ["-w", "--no-owner", "--no-privileges", "--exit-on-error",
+                "--single-transaction", "-d", candidate.Name, dump], seconds: 600);
+            if (await VersionAsync(candidate.Name) != manifest.Schema) throw new InvalidDataException();
+        }
+        finally { File.Delete(path); }
+
+        // A new origin keeps a tab with pre-restore balances off the replacement database.
+        await CloseBackendAsync();
+        try
+        {
+            await LaunchBackendAsync(candidate, processorPort, CancellationToken.None);
+            files.Write("Previous.json", active);
+            files.Write("Current.json", candidate);
+            active = candidate;
+            files.Log("Restored and verified");
+        }
+        catch
+        {
+            await CloseBackendAsync();
+            await LaunchBackendAsync(active, processorPort, CancellationToken.None);
+            throw;
+        }
+    }
+}

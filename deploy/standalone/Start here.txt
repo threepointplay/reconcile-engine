@@ -1,0 +1,5 @@
+Clerklet 4.2.0-rc.1 | Windows 11 x64 | Unsigned test build
+
+Extract the whole ZIP to a local folder. Open Clerklet.exe and wait for your browser.
+Keep the small Clerklet window open while working. Quit Clerklet closes local services.
+Use only trusted backups. Keep a separate backup before changing versions.
