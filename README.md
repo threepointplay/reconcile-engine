@@ -16,7 +16,7 @@ This repository is maintained for transparency and technical demonstration. Futu
 
 **Copyright © 2027. All rights reserved.**
 
-Public availability of this repository does not constitute an open-source license. Unauthorized reproduction, modification, redistribution, or commercial use of the proprietary source code is prohibited, except where permitted by applicable law, previously granted licenses, or GitHub's Terms of Service.
+Public availability of this repository does not constitute an open-source license. Unauthorized reproduction, modification, redistribution, or commercial use of the proprietary source code is prohibited.
 
 Third-party components remain subject to their respective licenses.
 
