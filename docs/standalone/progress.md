@@ -1,0 +1,13 @@
+# Clerklet Windows candidate
+
+## Design checkpoint
+
+Verified feature/standalone-windows at 158ea4cd, including the first directory read retry fix. Existing untracked AGENTS.md, .vscode and docs/phase-1 belong to the owner. Reviewed V3 architecture, V4 deployment and advice, Phase 4.1 plan, verification and startup investigation, the prior acceptance script, Docker launcher, packaging, processor, Angular routes and regression suites. No previous acceptance stack needed.
+
+- Keep the Compose launcher and its workflow. Build a native WinForms entry point sharing the icon, settings validation and .NET runtime approach. One small window owns startup, reopening, backup, restore and quit. No tray or embedded browser. Scope children to a Windows job.
+- Spring Boot can serve production files with a profile and explicit forwards for Angular routes. Remove the native Nginx race and wait for a real recent-workspaces read plus processor and UI readiness. Keep the existing frontend recovery. Preserve the browser origin across restarts for preferences.
+- Retain PostgreSQL 17, Flyway and the production Python processor. V3 imports and V4 advice require Python. Starting it alongside Java keeps failure detection simple. Use per-user storage outside the bundle, SCRAM, Windows user protection and logical dumps. Restore into a separate database before switching. Never replace an existing cluster.
+- Guard desktop HTTP separately from Docker, including Host, Origin, browser request context, private processor authentication and disabled diagnostic routes. Keep settings and usage IDs out of financial backups. Retain the separate V3 text and V4 structured-feature permissions.
+- PostHog Capture v1 has a batch contract and mandatory metadata. No production configuration supplied. Use a controlled receiver, no invitation in the default package.
+
+Next implement the native profile, lifecycle and backup. Then integrate Ask Clerklet and opt-in usage, assemble and verify an unsigned ZIP and record measurements, licensing and remaining acceptance gates. Cached PostgreSQL 17.9 needs updating. Clean Windows testing, live AI and production analytics are unverified.
